@@ -125,6 +125,11 @@ export type PayrollTemplateStore = {
   templates: PayrollTemplate[];
   /** מזהה מקום עבודה → מזהה התבנית שנבחרה לו */
   byWorkplace: Record<string, string>;
+  /**
+   * תבנית ברירת המחדל למקום שלא נבחרה לו תבנית: התבנית שנשלחה לאחרונה (מתעדכנת
+   * ביצירת מייל / שיתוף), או שנקבעה במפורש. חסר — "מלא".
+   */
+  defaultId?: string;
 };
 
 const EMPTY: PayrollTemplateStore = { templates: [], byWorkplace: {} };
@@ -151,7 +156,9 @@ export function sanitizeStore(raw: unknown): PayrollTemplateStore {
     .map((t) => ({ id: t.id, name: t.name.trim() || 'תבנית', detail: sanitizeDetail(t.detail) }));
   const byWorkplace: Record<string, string> = {};
   for (const [k, v] of Object.entries(s?.byWorkplace ?? {})) if (typeof v === 'string') byWorkplace[k] = v;
-  return { templates, byWorkplace };
+  const ids = new Set([...BUILT_IN_TEMPLATES.map((t) => t.id), ...templates.map((t) => t.id)]);
+  const defaultId = typeof s?.defaultId === 'string' && ids.has(s.defaultId) ? s.defaultId : undefined;
+  return defaultId ? { templates, byWorkplace, defaultId } : { templates, byWorkplace };
 }
 
 /** המובנות ואחריהן של המשתמש. */
@@ -160,11 +167,35 @@ export const allTemplates = (store: PayrollTemplateStore): PayrollTemplate[] => 
   ...store.templates,
 ];
 
-/** התבנית של מקום עבודה (המלאה, אם לא נבחרה או נמחקה). */
+/** מזהה תבנית ברירת המחדל (שנשלחה לאחרונה / שנקבעה), או "מלא". */
+export function defaultTemplateId(store: PayrollTemplateStore): string {
+  const id = store.defaultId;
+  return id && allTemplates(store).some((t) => t.id === id) ? id : DEFAULT_TEMPLATE_ID;
+}
+
+/** התבנית של מקום עבודה: שנבחרה לו, אחרת ברירת המחדל (שנשלחה לאחרונה), אחרת המלאה. */
 export function templateFor(store: PayrollTemplateStore, workplaceId: string): PayrollTemplate {
   const list = allTemplates(store);
-  const id = store.byWorkplace[workplaceId] ?? DEFAULT_TEMPLATE_ID;
-  return list.find((t) => t.id === id) ?? list[0];
+  const own = store.byWorkplace[workplaceId];
+  return (
+    (own ? list.find((t) => t.id === own) : undefined) ??
+    list.find((t) => t.id === defaultTemplateId(store)) ??
+    list[0]
+  );
+}
+
+/** קביעת תבנית ברירת המחדל (טהור). */
+export function setDefaultTemplate(store: PayrollTemplateStore, id: string): PayrollTemplateStore {
+  if (!allTemplates(store).some((t) => t.id === id)) return store;
+  return { ...store, defaultId: id };
+}
+
+/**
+ * אחרי שליחה (יצירת מייל / שיתוף) בתבנית: היא נזכרת למקום העבודה ונעשית ברירת המחדל
+ * לשאר המקומות (טהור).
+ */
+export function noteTemplateSent(store: PayrollTemplateStore, workplaceId: string, id: string): PayrollTemplateStore {
+  return setDefaultTemplate(assignTemplate(store, workplaceId, id), id);
 }
 
 export const sameDetail = (a: PayrollDetail, b: PayrollDetail) =>
@@ -184,7 +215,9 @@ export function upsertTemplate(store: PayrollTemplateStore, t: PayrollTemplate):
 /** מחיקת תבנית של המשתמש; מקומות שבחרו בה חוזרים למלאה (טהור). */
 export function removeTemplate(store: PayrollTemplateStore, id: string): PayrollTemplateStore {
   const byWorkplace = Object.fromEntries(Object.entries(store.byWorkplace).filter(([, v]) => v !== id));
-  return { templates: store.templates.filter((t) => t.id !== id), byWorkplace };
+  const next: PayrollTemplateStore = { templates: store.templates.filter((t) => t.id !== id), byWorkplace };
+  if (store.defaultId && store.defaultId !== id) next.defaultId = store.defaultId;
+  return next;
 }
 
 export function assignTemplate(store: PayrollTemplateStore, workplaceId: string, id: string): PayrollTemplateStore {

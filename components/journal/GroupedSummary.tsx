@@ -1,14 +1,13 @@
 /**
- * "סיכום מקובץ" בלשונית "דיווחים" ביומן: הדיווחים שבסינון הנוכחי, מקובצים לפי רמת הקיבוץ
+ * הרחבת אריח הסיכום בלשונית "דיווחים" ביומן (בלי כותרת משלה): הדיווחים שבסינון הנוכחי, מקובצים לפי רמת הקיבוץ
  * המשותפת (מקום עבודה / + קורס / + קורס ויום — lib/courseGrouping.ts): מספר דיווחים, שעות
  * אקדמיות ושכר לכל קבוצה.
  */
 import { StyleSheet, View } from 'react-native';
 import { Text } from '../Text';
-import { FoldSection } from '../FoldSection';
 import { GroupLevelPicker } from '../GroupLevelPicker';
 import { ACADEMIC_HOUR_MINUTES } from '../../lib/academic';
-import { groupItems, groupLevelTitle, reportCourseName, useGroupLevel } from '../../lib/courseGrouping';
+import { groupItems, reportCourseName, useGroupLevel } from '../../lib/courseGrouping';
 import { netMinutes } from '../../lib/reports';
 import { formatShekels } from '../../lib/travel';
 import { workplaceColor } from '../../theme/workplaceColors';
@@ -27,7 +26,7 @@ export function GroupedSummary({ w }: { w: Journal }) {
     { workplaceName: nameOf },
   );
   return (
-    <FoldSection title="סיכום מקובץ" summary={groupLevelTitle(level)} meta={String(groups.length)}>
+    <View style={styles.box}>
       <GroupLevelPicker />
       {groups.map((g) => {
         const minutes = g.items.reduce((n, r) => n + (netMinutes(r) ?? 0), 0);
@@ -57,11 +56,12 @@ export function GroupedSummary({ w }: { w: Journal }) {
           </View>
         );
       })}
-    </FoldSection>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  box: { gap: spacing.sm, marginTop: spacing.sm },
   row: { borderStartWidth: 4, paddingStart: spacing.sm, paddingVertical: 2, gap: 2 },
   place: { fontSize: 12, textAlign: TEXT_RIGHT },
   label: { fontSize: 14, fontWeight: '700', textAlign: TEXT_RIGHT },

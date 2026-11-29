@@ -26,6 +26,7 @@ import { isoDate } from './dates';
 import { groupItems, NO_COURSE_LABEL, reportCourseName, type GroupLevel } from './courseGrouping';
 import { FULL_DETAIL, type PayrollDetail, type RedeemedEdge, type RedeemedPlacement } from './payrollTemplate';
 import { formatTime, parseTime } from './time';
+import { isJointReason } from './jointReason';
 
 // ───────────────────────── מצב הדוחות ─────────────────────────
 
@@ -42,6 +43,12 @@ export type PayrollStatus = {
   paidAmount?: number;
   /** דקות שנפדו מן המונה המצטבר ונכללות בדוח הזה (lib/redeem.ts) */
   redeemedMinutes?: number;
+  /**
+   * הפירוט שבו נוצר המייל / השיתוף האחרון, ושם התבנית — כדי שדוח שנשלח יוצג בדיוק
+   * כפי שנשלח (שינוי תבנית אחר כך לא משנה אותו).
+   */
+  mailDetail?: PayrollDetail;
+  mailTemplate?: string;
 };
 
 /** האם הדוח נעול לעריכה: נשלח לשכר (ולא בוטל), או שולם. */
@@ -228,9 +235,32 @@ export type PayrollCanceled = {
   amount: number;
 };
 
+/**
+ * מפגש בתקופה שלא התקיים כמתוכנן ואינו בדוח שנשלח: הועבר, חג / חופשה, הוסר מהתכנון,
+ * או דווח יחד עם קורס צמוד. מוצג במסך דוח השכר בלבד (לא במייל) — כדי שהתמונה של
+ * החודש תהיה מלאה לצורך הזנה במערכת של המוסד.
+ */
+export type PayrollOffSession = {
+  date: string;
+  course: string;
+  kind: 'joint' | 'moved' | 'holiday' | 'vacation' | 'removed';
+  /** הסיבה לתצוגה ("ראש השנה", "הועבר ל־3.12 · …", "דווח יחד עם …") */
+  reason: string;
+};
+
+export const OFF_KIND_LABELS: Record<PayrollOffSession['kind'], string> = {
+  joint: 'דווח יחד',
+  moved: 'הועבר',
+  holiday: 'חג',
+  vacation: 'חופשה',
+  removed: 'הוסר מהתכנון',
+};
+
 export type PayrollReport = {
-  /** מפגשים שבוטלו בתקופה (כולל סכום, אם המוסד משלם על הסיבה) */
+  /** מפגשים שבוטלו בתקופה (כולל סכום, אם המוסד משלם על הסיבה) — במייל */
   canceled: PayrollCanceled[];
+  /** מפגשים שלא התקיימו כמתוכנן ואינם במייל (הועבר / חג / חופשה / הוסר / דווח יחד) */
+  offSessions: PayrollOffSession[];
   /** סך התשלום על ביטולים — כלול ב־pay */
   canceledPay: number;
   workplace: Workplace;
@@ -308,11 +338,23 @@ export function buildPayrollReport(
     atEnd.paymentType === 'hourly' ? (Math.max(0, atEnd.rate) * redeemed) / ACADEMIC_HOUR_MINUTES : 0;
   const sessionsMinutes = groups.reduce((s, g) => s + g.netMinutes, 0);
   // מפגשים שבוטלו (ונשארו בפוטנציאל) ולא דווחו — שורה לכל אחד, עם התשלום לפי הסיבה.
+  // מפגש שצורף לדיווח של קורס צמוד ("דווח יחד עם …") התקיים — אינו ביטול ואינו בתשלום ביטול.
   const canceled: PayrollCanceled[] = [];
+  const offSessions: PayrollOffSession[] = [];
   for (const c of courses) {
     if (c.workplaceId !== workplace.id) continue;
     for (const s of courseSessions(c, period.start, period.end, plan.cancel, plan.moves)) {
-      if (s.cancel?.kind !== 'canceled' || courseReport(c, s.date, mine)) continue;
+      if (!s.cancel || courseReport(c, s.date, mine)) continue;
+      if (s.cancel.kind !== 'canceled' || isJointReason(s.cancel.reason)) {
+        const kind: PayrollOffSession['kind'] =
+          s.cancel.kind === 'canceled'
+            ? 'joint'
+            : s.cancel.kind === 'auto'
+              ? 'holiday'
+              : s.cancel.kind;
+        offSessions.push({ date: s.date, course: c.name, kind, reason: s.cancel.reason });
+        continue;
+      }
       canceled.push({
         date: s.date,
         course: c.name,
@@ -322,9 +364,11 @@ export function buildPayrollReport(
     }
   }
   canceled.sort((a, b) => a.date.localeCompare(b.date));
+  offSessions.sort((a, b) => a.date.localeCompare(b.date) || a.course.localeCompare(b.course));
   const canceledPay = canceled.reduce((n, x) => n + x.amount, 0);
   return {
     canceled,
+    offSessions,
     canceledPay,
     pay: workplacePay(workplace, mine, basis) + redeemedPay + canceledPay,
     redeemedMinutes: redeemed,

@@ -19,7 +19,7 @@ import { loadCourses } from '../lib/courses';
 import { dateRange, deadlineRelative, shortDate } from '../lib/dashboard';
 import { useGroupLevel } from '../lib/courseGrouping';
 import { GroupLevelPicker } from '../components/GroupLevelPicker';
-import { buildPayrollReport, canceledByReason, expectedPayment, grossAmount, netAmount, loadPayrollStatus, payrollBody, payrollBodyLines, payrollMailto, payrollSubject, periodStartingAt, periodTitle, redeemedShift, statusKey, updatePayrollStatus, type PayrollReport, type PayrollStatus } from '../lib/payroll';
+import { buildPayrollReport, canceledByReason, expectedPayment, grossAmount, isLocked, netAmount, loadPayrollStatus, OFF_KIND_LABELS, payrollBody, payrollBodyLines, payrollMailto, payrollSubject, periodStartingAt, periodTitle, redeemedShift, statusKey, updatePayrollStatus, type PayrollReport, type PayrollStatus } from '../lib/payroll';
 import { loadReports } from '../lib/reports';
 import { formatShekels, hasTravelCost } from '../lib/travel';
 import { formatISODate } from '../lib/time';
@@ -44,6 +44,10 @@ import type { Workplace } from '../lib/workplaces';
 import {
   allTemplates,
   assignTemplate,
+  defaultTemplateId,
+  noteTemplateSent,
+  sanitizeDetail,
+  setDefaultTemplate,
   loadPayrollTemplates,
   newTemplateId,
   removeTemplate,
@@ -127,7 +131,10 @@ function PayrollReportScreen() {
 
   const templates = allTemplates(store);
   const template = templates.find((t) => t.id === templateId) ?? templates[0];
-  const current = detail ?? template.detail;
+  /** דוח שנשלח / שולם — נעול: מוצג ונשלח שוב בדיוק בפירוט שבו נשלח (אם נשמר) */
+  const locked = isLocked(status);
+  const sentDetail = locked && status.mailDetail ? sanitizeDetail(status.mailDetail) : null;
+  const current = sentDetail ?? detail ?? template.detail;
   /** הקיבוץ בדוח — של התבנית, או כפי שנבחר במסך */
   const effLevel = current.level ?? level;
   const report: PayrollReport | null = useMemo(() => {
@@ -192,8 +199,7 @@ function PayrollReportScreen() {
     const url = payrollMailto(report as PayrollReport, profile, current);
     try {
       await Linking.openURL(url);
-      const map = await updatePayrollStatus(workplace.id, period.start, { generatedAt: Date.now() });
-      setStatus(map[statusKey(workplace.id, period.start)] ?? {});
+      await noteGenerated();
     } catch {
       showToast('לא נמצאה תוכנת מייל במכשיר — אפשר להשתמש ב"שיתוף"');
     }
@@ -205,11 +211,23 @@ function PayrollReportScreen() {
         title: payrollSubject(report as PayrollReport),
         message: `${payrollSubject(report as PayrollReport)}\n\n${payrollBody(report as PayrollReport, profile, current)}`,
       });
-      const map = await updatePayrollStatus(workplace.id, period.start, { generatedAt: Date.now() });
-      setStatus(map[statusKey(workplace.id, period.start)] ?? {});
+      await noteGenerated();
     } catch {
       // המשתמש ביטל
     }
+  }
+
+  /**
+   * נוצר מייל / שיתוף: נשמרים הפירוט ושם התבנית על הדוח (כך דוח שנשלח מוצג כפי שנשלח),
+   * והתבנית נזכרת למקום ונעשית ברירת המחדל לשאר המקומות (רק למי שרשאי לשמור).
+   */
+  async function noteGenerated() {
+    const map = await updatePayrollStatus(workplace.id, period.start, {
+      generatedAt: Date.now(),
+      ...(locked ? {} : { mailDetail: current, mailTemplate: modified ? `${template.name} (מותאם)` : template.name }),
+    });
+    setStatus(map[statusKey(workplace.id, period.start)] ?? {});
+    if (access.canEdit && !locked) void persist(noteTemplateSent(store, workplace.id, template.id));
   }
 
   async function persist(next: PayrollTemplateStore) {
@@ -290,25 +308,56 @@ function PayrollReportScreen() {
       {!empty ? (
         <View style={styles.card}>
           <Text style={styles.label}>פירוט הדוח במייל ובשיתוף</Text>
-          <SelectField
-            label="תבנית:"
-            title="תבנית פירוט"
-            value={templateId}
-            onChange={chooseTemplate}
-            options={templates.map((t) => ({ value: t.id, label: t.name, sub: t.builtIn ? 'מובנית' : undefined }))}
-          />
-          {modified ? <Text style={styles.cc}>הפירוט שונה לשליחה הזו (לא נשמר בתבנית)</Text> : null}
+          {locked ? (
+            <Text style={styles.lockLine}>
+              {`🔒 הדוח ${status.paidAt ? 'שולם' : 'נשלח'} — ${
+                sentDetail
+                  ? `הפירוט כפי שנשלח${status.mailTemplate ? ` (תבנית "${status.mailTemplate}")` : ''}`
+                  : 'הפירוט שבו נשלח לא נשמר; מוצגת התבנית של המקום'
+              }`}
+            </Text>
+          ) : (
+            <>
+              <SelectField
+                label="תבנית:"
+                title="תבנית פירוט"
+                value={templateId}
+                onChange={chooseTemplate}
+                options={templates.map((t) => ({
+                  value: t.id,
+                  label: t.name,
+                  sub: [t.builtIn ? 'מובנית' : '', t.id === defaultTemplateId(store) ? 'ברירת מחדל' : '']
+                    .filter(Boolean)
+                    .join(' · ') || undefined,
+                }))}
+              />
+              {access.canEdit && template.id !== defaultTemplateId(store) ? (
+                <Pressable
+                  onPress={() => {
+                    void persist(setDefaultTemplate(store, template.id));
+                    showToast(`"${template.name}" — תבנית ברירת המחדל`);
+                  }}
+                  accessibilityRole="button"
+                  style={({ pressed }) => pressed && { opacity: 0.6 }}
+                >
+                  <Text style={styles.link}>קביעה כברירת מחדל</Text>
+                </Pressable>
+              ) : null}
+              <Text style={styles.cc}>התבנית שנשלחה לאחרונה נעשית ברירת המחדל למקומות שלא נבחרה להם תבנית.</Text>
+              {modified ? <Text style={styles.cc}>הפירוט שונה לשליחה הזו (לא נשמר בתבנית)</Text> : null}
+            </>
+          )}
           {(() => {
             const sh = current.redeemed ? redeemedShift(report, current.redeemedPlacement, current.redeemedEdge) : null;
             return sh ? (
               <Text style={styles.cc}>
-                {`במייל: ${sh.minutes} הדק׳ שנפדו משובצות ב־${formatISODate(sh.date)} — ${
+                {`${locked ? 'נשלח: ' : 'במייל: '}${sh.minutes} הדק׳ שנפדו משובצות ב־${formatISODate(sh.date)} — ${
                   sh.edge === 'start' ? 'התחלה' : 'סיום'
                 } ב־${sh.time}`}
               </Text>
             ) : null;
           })()}
-          {current.level ? (
+          {locked ? null : current.level ? (
             <Text style={styles.cc}>קיבוץ לפי התבנית: {groupLevelTitle(current.level)}</Text>
           ) : (
             <View style={styles.levelBox}>
@@ -317,9 +366,11 @@ function PayrollReportScreen() {
             </View>
           )}
           <View style={styles.btnRow}>
-            <View style={{ flex: 1 }}>
-              <Button label="התאמת הפירוט" variant="secondary" onPress={() => setEditorOpen(true)} />
-            </View>
+            {locked ? null : (
+              <View style={{ flex: 1 }}>
+                <Button label="התאמת הפירוט" variant="secondary" onPress={() => setEditorOpen(true)} />
+              </View>
+            )}
             <View style={{ flex: 1 }}>
               <Button label="תצוגה מקדימה" variant="secondary" onPress={() => setPreviewOpen(true)} />
             </View>
@@ -400,7 +451,19 @@ function PayrollReportScreen() {
             <Text style={styles.groupName}>פדיון דקות מצטברות</Text>
             <Text style={styles.groupHours}>{academic(report.redeemedMinutes)} שע׳ אקד׳</Text>
           </View>
-          <Text style={styles.cc}>{report.redeemedMinutes} דק׳ מהמונה המצטבר נכללו בדוח</Text>
+          <Text style={styles.cc}>
+            {locked
+              ? `🔒 ${report.redeemedMinutes} דק׳ נפדו מהמונה המצטבר לדוח הזה, ${status.paidAt ? 'ששולם' : 'שנשלח'}. הן ירדו מהמונה ולא ייפדו שוב — פדיון חדש ייכנס לדוח הבא שטרם נשלח.`
+              : `${report.redeemedMinutes} דק׳ מהמונה המצטבר נכללו בדוח (כבר ירדו מהמונה)`}
+          </Text>
+          <Pressable
+            onPress={() => router.push('/settings')}
+            accessibilityRole="link"
+            style={({ pressed }) => [styles.inlineLink, pressed && { opacity: 0.6 }]}
+          >
+            <Text style={styles.link}>דקות מצטברות</Text>
+            <EnterChevron size={14} color={colors.brandDark} />
+          </Pressable>
         </View>
       ) : null}
 
@@ -426,6 +489,24 @@ function PayrollReportScreen() {
               </Text>
             ))}
           </View>
+        </View>
+      ) : null}
+
+      {report.offSessions.length > 0 ? (
+        <View style={styles.card}>
+          <View style={styles.groupHead}>
+            <Text style={styles.groupName}>מפגשים שלא התקיימו כמתוכנן</Text>
+            <Text style={styles.groupHours}>{report.offSessions.length}</Text>
+          </View>
+          <Text style={styles.cc}>לא מופיעים במייל — לעיון ולהזנה במערכת של המוסד</Text>
+          {report.offSessions.map((o) => (
+            <View key={`${o.course}@${o.date}`} style={styles.offRow}>
+              <Text style={[styles.cc, { flex: 1 }]}>
+                <DateText iso={o.date} hebrew={false} /> · {o.course} · {o.reason || OFF_KIND_LABELS[o.kind]}
+              </Text>
+              <Text style={styles.offKind}>{OFF_KIND_LABELS[o.kind]}</Text>
+            </View>
+          ))}
         </View>
       ) : null}
 
@@ -625,6 +706,11 @@ function PayrollReportScreen() {
 
 const makeStyles = (colors: AppColors) =>
   StyleSheet.create({
+    lockLine: { fontSize: 13, fontWeight: '700', color: colors.success, textAlign: TEXT_RIGHT },
+    link: { fontSize: 13, fontWeight: '700', color: colors.brandDark, textAlign: TEXT_RIGHT, textDecorationLine: 'underline' },
+    inlineLink: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start' },
+    offRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    offKind: { fontSize: 11, fontWeight: '700', color: colors.textMuted },
     paidLock: { fontSize: 13, color: colors.textMuted, textAlign: TEXT_RIGHT },
     totalBig: { fontSize: 17, fontWeight: '800', color: colors.brandDark, textAlign: TEXT_RIGHT },
     totalNote: { fontSize: 12, color: colors.brandDark, textAlign: TEXT_RIGHT },

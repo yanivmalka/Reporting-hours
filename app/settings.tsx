@@ -13,7 +13,7 @@ import { useToast } from '../components/Toast';
 import { ProgressBar } from '../components/Charts';
 import { accumulatedTotal, entryOf, loadAccumulated, redeemedAcademicHours, resetAccumulated, type AccumulatedState } from '../lib/accumulated';
 import { formatHours } from '../lib/pay';
-import { loadPayrollStatus, periodTitle, type StatusMap } from '../lib/payroll';
+import { isLocked, loadPayrollStatus, periodStartingAt, periodTitle, type StatusMap } from '../lib/payroll';
 import { minutesLabel, planRedeem, redeemIntoPayroll, redeemTarget, useRedeemMode } from '../lib/redeem';
 import { loadReports, type WorkReport } from '../lib/reports';
 import { formatShekels } from '../lib/travel';
@@ -248,6 +248,30 @@ export default function SettingsScreen() {
                 {status}
                 {` · נפדו ${formatHours(Math.round(redeemedH * 100) / 100)} שע׳${value}`}
               </Text>
+              {workplace
+                ? Object.entries(statuses)
+                    .filter(([k, st]) => k.startsWith(`${id}|`) && (st.redeemedMinutes ?? 0) > 0)
+                    .sort(([a], [b]) => b.localeCompare(a))
+                    .map(([k, st]) => {
+                      const start = k.slice(id.length + 1);
+                      const lockedReport = isLocked(st);
+                      return (
+                        <Pressable
+                          key={k}
+                          onPress={() => router.push({ pathname: '/payroll-report', params: { wp: id, start } })}
+                          accessibilityRole="link"
+                          style={({ pressed }) => [styles.redeemedRow, pressed && { opacity: 0.6 }]}
+                        >
+                          <Text style={[styles.note, { flex: 1 }]}>
+                            {`${lockedReport ? '🔒 ' : ''}נפדו ${st.redeemedMinutes} דק׳ לדוח ${periodTitle(
+                              periodStartingAt(workplace, start),
+                            )} · ${st.paidAt ? 'שולם' : st.sentAt ? 'נשלח — נעול' : 'טרם נשלח'}`}
+                          </Text>
+                          <EnterChevron size={14} />
+                        </Pressable>
+                      );
+                    })
+                : null}
               <AccumulatedSourcesList
                 reports={reports}
                 workplaceId={id}
@@ -286,6 +310,7 @@ export default function SettingsScreen() {
 
 const makeStyles = (colors: AppColors) =>
   StyleSheet.create({
+    redeemedRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
     nameLink: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 },
     checkGroup: {
       borderRadius: radius.md,
