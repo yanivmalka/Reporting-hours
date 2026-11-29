@@ -28,7 +28,7 @@ import { hebrewMonthNames, hebrewYearSpan } from '../lib/hebrewDate';
 import { loadPayrollStatus, type StatusMap } from '../lib/payroll';
 import { basisFor, usePayBasis } from '../lib/payBasis';
 import { loadOpenings, openingLabel } from '../lib/openingBalance';
-import { loadOpeningDues } from '../lib/openingDues';
+import { loadOpeningDues, useOpeningDues } from '../lib/openingDues';
 import { todayISO } from '../lib/time';
 import { loadReports, type WorkReport } from '../lib/reports';
 import { formatShekels, money } from '../lib/travel';
@@ -184,6 +184,7 @@ function DashboardScreen() {
   }, [data, basis, which]);
 
   const amountMode = useAmountMode();
+  const openingDues = useOpeningDues();
   const forecast = useMemo(
     () =>
       data
@@ -452,6 +453,19 @@ function DashboardScreen() {
     // נקודת פתיחה מדו"ח שכר קודם — כלולה ב"דווח" כדיווח רגיל, ומסומנת שהוזנה ידנית.
     for (const p of row.periods) {
       if (p.opening) out.push({ parts: [openingLabel(p.opening, basisFor(row.workplace, basis))], tone: 'muted' });
+    }
+    // סכומים לתשלום מלפני נקודת הפתיחה (lib/openingDues.ts) שעוד לא התקבלו — לצד נקודת הפתיחה.
+    const todayIso = todayISO();
+    for (const d of openingDues) {
+      if (d.workplaceId !== row.workplace.id || d.paidAt) continue;
+      const late = d.expected < todayIso;
+      out.push({
+        parts: [
+          `סכום מלפני נקודת הפתיחה${d.note ? ` (${d.note})` : ''}: ${money(d.amount)}`,
+          late ? `מועד התשלום ${shortDate(d.expected)} עבר · טרם סומן` : `צפוי ${shortDate(d.expected)}`,
+        ],
+        tone: late ? 'warn' : 'muted',
+      });
     }
     return out;
   };
