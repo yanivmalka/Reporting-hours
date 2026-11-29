@@ -336,6 +336,7 @@ export function forecastYear(
   mode: ForecastMode,
   today: Date = new Date(),
   plan: PlanIndex = currentPlan(),
+  dues: readonly OpeningDue[] = getOpeningDues(),
 ): ForecastMonth[] {
   const months: ForecastMonth[] = Array.from({ length: 12 }, (_, m) => ({
     key: `${year}-${String(m + 1).padStart(2, '0')}`,
@@ -373,6 +374,21 @@ export function forecastYear(
         t.gross.forecast += f.forecast;
       }
       cell.periods.push(f);
+    }
+  }
+  // סכומים לתשלום מלפני נקודת הפתיחה (lib/openingDues.ts) — בחודש המועד הצפוי שלהם, בשני המצבים
+  // (אין להם חודש עבודה). נספרים כדווח וכפוטנציאל באותו סכום, כך שאחוז המימוש לא מתעוות; בלי מס.
+  for (const d of dues) {
+    const cell = months[index.get(monthKey(d.expected)) ?? -1]?.byWorkplace[d.workplaceId];
+    if (!cell) continue;
+    const m = months[index.get(monthKey(d.expected)) as number];
+    for (const t of [cell, m]) {
+      t.reported += d.amount;
+      t.planned += d.amount;
+      t.forecast += d.amount;
+      t.gross.reported += d.amount;
+      t.gross.planned += d.amount;
+      t.gross.forecast += d.amount;
     }
   }
   return months;

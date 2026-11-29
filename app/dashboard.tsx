@@ -454,15 +454,21 @@ function DashboardScreen() {
     for (const p of row.periods) {
       if (p.opening) out.push({ parts: [openingLabel(p.opening, basisFor(row.workplace, basis))], tone: 'muted' });
     }
-    // סכומים לתשלום מלפני נקודת הפתיחה (lib/openingDues.ts) שעוד לא התקבלו — לצד נקודת הפתיחה.
+    // סכומים לתשלום מלפני נקודת הפתיחה (lib/openingDues.ts) שמועדם הצפוי בחודשים שבתצוגה —
+    // לצד נקודת הפתיחה. הם כלולים גם ב"דווח" ובצפי התשלום של התקופה (`forecastYear`).
     const todayIso = todayISO();
+    const viewKeys = new Set(inView.map((m) => m.key));
     for (const d of openingDues) {
-      if (d.workplaceId !== row.workplace.id || d.paidAt) continue;
-      const late = d.expected < todayIso;
+      if (d.workplaceId !== row.workplace.id || !viewKeys.has(d.expected.slice(0, 7))) continue;
+      const late = !d.paidAt && d.expected < todayIso;
       out.push({
         parts: [
           `סכום מלפני נקודת הפתיחה${d.note ? ` (${d.note})` : ''}: ${money(d.amount)}`,
-          late ? `מועד התשלום ${shortDate(d.expected)} עבר · טרם סומן` : `צפוי ${shortDate(d.expected)}`,
+          d.paidAt
+            ? `התקבל ${shortDate(d.paidAt)}`
+            : late
+              ? `מועד התשלום ${shortDate(d.expected)} עבר · טרם סומן`
+              : `צפוי ${shortDate(d.expected)}`,
         ],
         tone: late ? 'warn' : 'muted',
       });
