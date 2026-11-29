@@ -4,6 +4,7 @@ import { recallJournal, rememberJournal } from './journalMemory';
 import { ScrollView, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { type DateRangeValue } from '../RangeCalendar';
 import { useDayStatus } from '../DayDot';
+import { dayAtEdge } from './scrollDay';
 import { monthOfWeek, shiftWeek, weekStartOf } from '../WeekStrip';
 import { longDate } from '../DatePicker';
 import { todayISO } from '../../lib/time';
@@ -184,23 +185,12 @@ export function useJournal() {
   function followScroll(y: number) {
     if (Date.now() < autoScrollUntil.current) return;
     const edge = y + stripHeight - listTop.current;
-    // היום הראשון שמוצג במלואו (ראשו מתחת לתחתית הפס); אם אין כזה (אריח גבוה
-    // מהמסך) — הראשון שנראה בחלקו.
-    let top: string | null = null;
-    let topY = Infinity;
-    let part: string | null = null;
-    let partY = Infinity;
-    for (const [date, pos] of dayPos.current.map) {
-      if (pos.y >= edge - 4 && pos.y < topY) {
-        top = date;
-        topY = pos.y;
-      }
-      if (pos.bottom > edge + 4 && pos.y < partY) {
-        part = date;
-        partY = pos.y;
-      }
-    }
-    top = top ?? part;
+    // לפי הפריטים (דיווחים), לא לפי היום כולו — יום עם כמה דיווחים נבחר כשהדיווח
+    // האחרון שלו נחשף בגלילה כלפי מעלה, לפני שהראשון מגיע לראש הרשימה.
+    const top = dayAtEdge(
+      itemPos.current.key === dayPos.current.key ? itemPos.current.map.values() : [],
+      edge,
+    );
     if (!top) return;
     if (top !== scrollDay) setScrollDay(top);
     const ws = weekStartOf(top);
