@@ -414,7 +414,12 @@ export function useJournal() {
         : undefined,
     [wpFilter, reports, courses, workplaces],
   );
-  const filteredStatus = useDayStatus(statusInput);
+  const planStatus = useDayStatus(statusInput);
+  // בלשונית "דיווחים" אין מפגשים עתידיים — גם בתאריכון לא מסמנים "מתוכנן".
+  const filteredStatus = useMemo(
+    () => (tab === 'reports' ? (date: string) => planStatus(date).filter((s) => s !== 'planned') : planStatus),
+    [tab, planStatus],
+  );
 
   useScreenData(
     () => Promise.all([loadReports(), loadWorkplaces(), loadPayrollStatus(), loadCourses()]),
