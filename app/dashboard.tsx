@@ -28,6 +28,7 @@ import { hebrewMonthNames, hebrewYearSpan } from '../lib/hebrewDate';
 import { loadPayrollStatus, type StatusMap } from '../lib/payroll';
 import { basisFor, usePayBasis } from '../lib/payBasis';
 import { loadOpenings, openingLabel } from '../lib/openingBalance';
+import { loadOpeningDues } from '../lib/openingDues';
 import { todayISO } from '../lib/time';
 import { loadReports, type WorkReport } from '../lib/reports';
 import { formatShekels, money } from '../lib/travel';
@@ -138,7 +139,7 @@ function DashboardScreen() {
     });
 
   useScreenData(
-    () => Promise.all([loadReports(), loadWorkplaces(), loadAccumulated(), loadCourses(), loadPayrollStatus(), loadOpenings()]),
+    () => Promise.all([loadReports(), loadWorkplaces(), loadAccumulated(), loadCourses(), loadPayrollStatus(), loadOpenings(), loadOpeningDues()]),
     [],
     ([reports, workplaces, accumulated, courses, statuses]) => {
       setData({

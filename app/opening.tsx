@@ -19,10 +19,12 @@ import { SegmentedControl } from '../components/SegmentedControl';
 import { DateField } from '../components/DatePicker';
 import { EnterChevron } from '../components/Chevrons';
 import { LoadingScreen } from '../components/LoadingScreen';
+import { OpeningDues } from '../components/OpeningDues';
 import { useScreenData } from '../components/useScreenData';
 import { useAccess } from '../components/Access';
 import { useConfirm } from '../components/ConfirmDialog';
 import { useToast } from '../components/Toast';
+import { loadOpeningDues } from '../lib/openingDues';
 import { loadCourses, type Course } from '../lib/courses';
 import { activeWorkplaces, loadWorkplaces, type Workplace } from '../lib/workplaces';
 import { basisFor, usePayBasis, type PayBasis } from '../lib/payBasis';
@@ -74,7 +76,7 @@ export default function OpeningScreen() {
   const [tried, setTried] = useState(false);
 
   const { reload } = useScreenData(
-    () => Promise.all([loadWorkplaces(), loadCourses(), loadOpenings()]),
+    () => Promise.all([loadWorkplaces(), loadCourses(), loadOpenings(), loadOpeningDues()]),
     [],
     ([workplaces, courses, entries]) => setData({ workplaces, courses, entries: [...entries] }),
   );
@@ -280,6 +282,7 @@ export default function OpeningScreen() {
         )
       ) : null}
       {!canEdit ? <Text style={styles.empty}>צפייה בלבד — אין לך הרשאה לערוך את נקודת הפתיחה.</Text> : null}
+      <OpeningDues workplaces={data.workplaces} />
       {confirm.dialog}
     </Screen>
   );

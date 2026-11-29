@@ -29,6 +29,7 @@ import { currentPayPeriod, expectedPaymentDate, isoDate, periodMonthKey, totalsF
 import { basisFor, type PayBasis } from './payBasis';
 import { expectedPayment, reportLate, statusKey, type StatusMap } from './payroll';
 import { openingFor, type OpeningInPeriod } from './openingBalance';
+import { getOpeningDues, type OpeningDue } from './openingDues';
 import type { WorkReport } from './reports';
 import { travelCostForDay } from './travel';
 import { LAST_DAY, paymentTermsOf, reportDeadlineDay, taxPercentOf, workplaceAt, type Workplace } from './workplaces';
@@ -515,15 +516,72 @@ export type ScheduledPayment = {
   state: PaymentState;
   /** ימים בין המועד הצפוי לקבלה (חיובי — איחור), או ימי האיחור עד היום כשלא סומן */
   daysLate: number;
+  /**
+   * סכום לתשלום מלפני נקודת הפתיחה (lib/openingDues.ts) — לא תקופת שכר: `period`
+   * הוא יום אחד (המועד הצפוי), בלי מס, ואין לו דוח שכר.
+   */
+  due?: OpeningDue;
 };
+
+/** מפתח יציב לתשלום ברשימה — לכל סכום מלפני נקודת הפתיחה מפתח משלו (כמה באותו יום / מקום). */
+export const paymentKey = (p: ScheduledPayment): string =>
+  p.due ? `due|${p.due.id}` : `${p.workplace.id}|${p.period.start}`;
 
 const DAY = 86_400_000;
 const daysBetween = (a: string, b: string) =>
   Math.round((new Date(`${b}T12:00:00`).getTime() - new Date(`${a}T12:00:00`).getTime()) / DAY);
 
 /**
+ * הסכומים לתשלום מלפני נקודת הפתיחה שמועדם הצפוי בטווח [from, to], כתשלומים בציר
+ * (`due` מלא). מקום עבודה שאינו ברשימה — מדולג.
+ */
+export function duePayments(
+  workplaces: readonly Workplace[],
+  from: string,
+  to: string,
+  today: Date = new Date(),
+  dues: readonly OpeningDue[] = getOpeningDues(),
+): ScheduledPayment[] {
+  const todayIso = isoDate(today);
+  const byId = new Map(workplaces.map((w) => [w.id, w]));
+  const out: ScheduledPayment[] = [];
+  for (const d of dues) {
+    const w = byId.get(d.workplaceId);
+    if (!w || d.expected < from || d.expected > to) continue;
+    const late = d.paidAt ? daysBetween(d.expected, d.paidAt) : daysBetween(d.expected, todayIso);
+    const state: PaymentState = d.paidAt
+      ? late > 0
+        ? 'paidLate'
+        : 'paidOnTime'
+      : d.expected < todayIso
+        ? 'overdue'
+        : 'upcoming';
+    out.push({
+      workplace: w,
+      period: {
+        start: d.expected,
+        end: d.expected,
+        nextPayday: d.expected,
+        daysToPayday: Math.max(0, daysBetween(todayIso, d.expected)),
+        elapsed: 1,
+      },
+      expected: d.expected,
+      paidAt: d.paidAt,
+      amount: d.amount,
+      gross: d.amount,
+      taxPercent: 0,
+      estimate: !d.paidAt,
+      state,
+      daysLate: Math.max(0, late),
+      due: d,
+    });
+  }
+  return out;
+}
+
+/**
  * התשלומים שמועדם הצפוי בטווח [from, to], מכל מקומות העבודה, לפי סדר התאריך.
- * תקופה בלי דיווח ובלי צפי — לא מוצגת.
+ * תקופה בלי דיווח ובלי צפי — לא מוצגת. כולל סכומים מלפני נקודת הפתיחה (`duePayments`).
  */
 export function paymentSchedule(
   workplaces: readonly Workplace[],
@@ -535,6 +593,7 @@ export function paymentSchedule(
   to: string,
   today: Date = new Date(),
   plan: PlanIndex = currentPlan(),
+  dues: readonly OpeningDue[] = getOpeningDues(),
 ): ScheduledPayment[] {
   const todayIso = isoDate(today);
   const [fy, fm] = from.split('-').map(Number);
@@ -570,5 +629,6 @@ export function paymentSchedule(
       out.push({ workplace: w, period, expected: f.expected, paidAt: st.paidAt, amount, gross, taxPercent: f.taxPercent, estimate, state, daysLate: Math.max(0, late) });
     }
   }
+  out.push(...duePayments(workplaces, from, to, today, dues));
   return out.sort((a, b) => a.expected.localeCompare(b.expected) || a.workplace.name.localeCompare(b.workplace.name));
 }

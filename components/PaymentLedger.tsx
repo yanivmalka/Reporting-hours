@@ -10,7 +10,7 @@ import { useRouter } from 'expo-router';
 import { Text } from './Text';
 import { Pressable } from './Pressable';
 import { EnterChevron, FoldChevron } from './Chevrons';
-import type { ScheduledPayment } from '../lib/forecast';
+import { paymentKey, type ScheduledPayment } from '../lib/forecast';
 import { paymentLedger, type LedgerRow } from '../lib/paymentLedger';
 import { periodTitle } from '../lib/payroll';
 import { money } from '../lib/travel';
@@ -61,10 +61,12 @@ export function PaymentLedger({ payments, today }: { payments: readonly Schedule
 
   const items = rows.map((r) => (
     <Pressable
-      key={`${r.payment.workplace.id}|${r.payment.period.start}`}
+      key={paymentKey(r.payment)}
       accessibilityRole="button"
       onPress={() =>
-        router.push({ pathname: '/payroll-report', params: { wp: r.payment.workplace.id, start: r.payment.period.start } })
+        r.payment.due
+          ? router.push('/opening')
+          : router.push({ pathname: '/payroll-report', params: { wp: r.payment.workplace.id, start: r.payment.period.start } })
       }
       style={({ pressed }) => [
         styles.row,
@@ -79,7 +81,11 @@ export function PaymentLedger({ payments, today }: { payments: readonly Schedule
           {r.payment.workplace.name}
         </Text>
         <Text style={[styles.sub, r.kind === 'overdue' && styles.warn]} numberOfLines={1}>
-          {`שכר ${periodTitle(r.payment.period)} · ${status(r)}`}
+          {`${
+            r.payment.due
+              ? `מלפני נקודת הפתיחה${r.payment.due.note ? ` · ${r.payment.due.note}` : ''}`
+              : `שכר ${periodTitle(r.payment.period)}`
+          } · ${status(r)}`}
         </Text>
       </View>
       <View style={styles.amounts}>
