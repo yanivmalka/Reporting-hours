@@ -138,6 +138,7 @@ const MAIN_LINKS: NavLink[] = [
 const PAY_LINKS: NavLink[] = [
   { href: '/payroll', key: 'nav.payroll', icon: 'file-document-outline' },
   { href: '/payments', key: 'nav.payments', icon: 'cash-check' },
+  { href: '/settings', key: 'nav.settings', icon: 'timer-sand' },
   { href: '/tax', key: 'nav.tax', icon: 'receipt-text-outline' },
   { href: '/export', key: 'nav.export', icon: 'file-export-outline' },
 ];

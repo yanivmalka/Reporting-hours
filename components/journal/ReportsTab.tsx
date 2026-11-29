@@ -1,4 +1,6 @@
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
+import { FoldChevron } from '../Chevrons';
+import { dueKind, type DueKind } from './useJournal';
 import { View } from 'react-native';
 import { Text } from '../Text';
 import { Pressable } from '../Pressable';
@@ -17,38 +19,83 @@ import { dayTotalsByWorkplace, reportEntry } from '../../lib/daySummary';
 
 /** לשונית "דיווחים": סיכום התקופה ורשימת הדיווחים, כולל מפגשים של היום ושעברו שלא דווחו. */
 export function ReportsTab({ w }: { w: Journal }) {
-  const { router, styles, colors, basis, reports, params, setWpFilter, setRange, setPeriodMode, listTop, filtered, onDayLayout, selectedDay, workplaceOf, nameOf, payOf, totals, travelOf, lockOf, items, missingCount, pendingCount, offCount, isFiltered, timeLabel, continuous, today } = w;
+  const { router, styles, colors, basis, reports, params, setWpFilter, setRange, setPeriodMode, listTop, filtered, onDayLayout, selectedDay, workplaceOf, nameOf, payOf, totals, travelOf, lockOf, items: allItems, missingCount, pendingCount, offCount, jointCount, isFiltered, timeLabel, continuous, today } = w;
   const session = useOpenSession(() => w.setReloadTick((n) => n + 1));
+  /** הרחבת אריח הסיכום — הפירוט המקובץ */
+  const [groupedOpen, setGroupedOpen] = useState(false);
+  /** סינון לפי סטטוס — רק המפגשים מסוג זה (כדי לאתר מה להזין במערכת של המוסד) */
+  const [only, setOnly] = useState<DueKind | null>(null);
+  const chips = (
+    [
+      { kind: 'missing', count: missingCount, label: 'חסרים' },
+      { kind: 'pending', count: pendingCount, label: 'ממתינים' },
+      { kind: 'off', count: offCount, label: 'לא התקיימו' },
+      { kind: 'joint', count: jointCount, label: 'דווחו יחד' },
+    ] as { kind: DueKind; count: number; label: string }[]
+  ).filter((c) => c.count > 0 || c.kind === only);
+  const items = only
+    ? allItems.filter((i) => i.kind === 'session' && dueKind(i.row) === only)
+    : allItems;
   return (
     <>
     <View style={styles.summary}>
       <Text style={styles.summaryLine}>{timeLabel}</Text>
       <Text style={styles.summaryTitle}>
         {filtered.length} דיווחים · {totals.days} ימי עבודה
-        {missingCount ? ` · ${missingCount} חסרים` : ''}
-        {pendingCount ? ` · ${pendingCount} ממתינים` : ''}
-        {offCount ? ` · ${offCount} לא התקיימו` : ''}
       </Text>
+      {chips.length ? (
+        <View style={styles.statusChips}>
+          {chips.map((c) => {
+            const on = only === c.kind;
+            return (
+              <Pressable
+                key={c.kind}
+                onPress={() => setOnly(on ? null : c.kind)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                style={[styles.statusChip, on && styles.statusChipOn]}
+              >
+                <Text style={[styles.statusChipText, on && styles.statusChipTextOn]}>
+                  {c.count} {c.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
       <Text style={styles.summaryLine}>
         {Math.round((totals.netMinutes / ACADEMIC_HOUR_MINUTES) * 10) / 10} שע׳ אקדמיות · שכר{' '}
         {formatShekels(Math.round(totals.pay))}
         {totals.carriedMinutes > 0 ? ` · ${totals.carriedMinutes} דק׳ הועברו למצטברות` : ''}
         {totals.travel > 0 ? ` · נסיעות ${formatShekels(totals.travel)}` : ''}
       </Text>
-      {isFiltered ? (
+      {isFiltered || only ? (
         <Pressable
           onPress={() => {
             setWpFilter(null);
             setRange(null);
             setPeriodMode(null);
+            setOnly(null);
           }}
         >
           <Text style={styles.clear}>ניקוי סינון</Text>
         </Pressable>
       ) : null}
+      {filtered.length > 0 ? (
+        <>
+          <Pressable
+            onPress={() => setGroupedOpen((o) => !o)}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: groupedOpen }}
+            style={({ pressed }) => [styles.expandRow, pressed && { opacity: 0.6 }]}
+          >
+            <Text style={styles.expandText}>{groupedOpen ? 'הסתרת הפירוט' : 'פירוט מקובץ'}</Text>
+            <FoldChevron open={groupedOpen} size={18} color={colors.brandDark} />
+          </Pressable>
+          {groupedOpen ? <GroupedSummary w={w} /> : null}
+        </>
+      ) : null}
     </View>
-
-    <GroupedSummary w={w} />
 
     <MonthLink w={w} at="top" />
     {items.length === 0 && reports.length === 0 ? (
@@ -57,7 +104,7 @@ export function ReportsTab({ w }: { w: Journal }) {
       </View>
     ) : items.length === 0 ? (
       <View style={styles.empty}>
-        <Text style={styles.emptyText}>אין דיווחים שמתאימים לסינון.</Text>
+        <Text style={styles.emptyText}>{only ? 'אין מפגשים בסטטוס הזה.' : 'אין דיווחים שמתאימים לסינון.'}</Text>
       </View>
     ) : (
       <View style={styles.list} onLayout={(e) => (listTop.current = e.nativeEvent.layout.y)}>

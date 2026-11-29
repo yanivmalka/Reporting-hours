@@ -26,8 +26,8 @@ export type JointOffer = {
   gap: number;
 };
 
-/** הסיבה שנרשמת במפגש שצורף לדיווח של קורס אחר. */
-export const jointReason = (firstName: string) => `דווח יחד עם ${firstName}`;
+/** הסיבה שנרשמת במפגש שצורף לדיווח של קורס אחר — lib/jointReason.ts. */
+export { jointReason, isJointReason } from './jointReason';
 
 /**
  * המפגש הצמוד הבא אחרי `course` ב־`date`, אם יש: אותו מקום עבודה, טרם דווח,

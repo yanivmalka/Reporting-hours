@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { isJointReason } from '../../lib/jointReason';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { recallJournal, rememberJournal } from './journalMemory';
 import { ScrollView, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
@@ -625,7 +626,9 @@ export function journalView(core: JournalCore & { reports: WorkReport[] }) {
   });
   const missingCount = due.filter((r) => r.status === 'missing').length;
   const pendingCount = due.filter((r) => r.status === 'pending' || r.status === 'now').length;
-  const offCount = due.filter((r) => r.status === 'canceled' || r.status === 'moved').length;
+  const offCount = due.filter((r) => dueKind(r) === 'off').length;
+  /** מפגשים שצורפו לדיווח של קורס צמוד — התקיימו, ולכן לא ב"לא התקיימו" */
+  const jointCount = due.filter((r) => dueKind(r) === 'joint').length;
 
   const isFiltered = wpFilter != null || range != null || periodMode != null;
   const timeLabel = periodMode
@@ -680,6 +683,7 @@ export function journalView(core: JournalCore & { reports: WorkReport[] }) {
     missingCount,
     pendingCount,
     offCount,
+    jointCount,
     isFiltered,
     timeLabel,
     listKey,
@@ -694,6 +698,17 @@ export function journalView(core: JournalCore & { reports: WorkReport[] }) {
     listFrom,
     nearDays,
   };
+}
+
+/** סוג מפגש שלא דווח ברשימת "דיווחים" — לספירה ולסינון לפי סטטוס. */
+export type DueKind = 'missing' | 'pending' | 'off' | 'joint';
+
+export function dueKind(r: SessionRowData): DueKind | null {
+  if (r.status === 'missing') return 'missing';
+  if (r.status === 'pending' || r.status === 'now') return 'pending';
+  if (r.status === 'canceled' && isJointReason(r.cancel?.reason)) return 'joint';
+  if (r.status === 'canceled' || r.status === 'moved') return 'off';
+  return null;
 }
 
 /** כל מה שרכיבי התצוגה מקבלים: המצב והפעולות, ונגזרות אחרי הטעינה. */

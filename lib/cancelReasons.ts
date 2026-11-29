@@ -10,6 +10,7 @@
  * - מפגש מבוטל בתשלום נכלל בדוח השכר (שורה לכל מפגש + סיכום לפי סיבה), בצפי
  *   ובפוטנציאל.
  */
+import { isJointReason } from './jointReason';
 import { useEffect, useSyncExternalStore } from 'react';
 import { ACADEMIC_HOUR_MINUTES } from './academic';
 import { sessionMinutes, sessionTimes, type Course } from './courses';
@@ -113,6 +114,8 @@ export function canceledSessionPay(
   basis: PayBasis,
 ): number {
   basis = basisFor(w, basis);
+  // מפגש שדווח יחד עם קורס צמוד — השעות כבר בדיווח; אין תשלום ביטול.
+  if (isJointReason(cancel?.reason)) return 0;
   const rule = cancelRuleFor(w, cancel);
   if (rule.kind === 'none') return 0;
   const at = workplaceAt(w, date);
