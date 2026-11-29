@@ -172,3 +172,66 @@ export function mailLogEntries(reports: readonly WorkReport[]): LogEntry[] {
       after: r,
     }));
 }
+
+// ───────────────────────── היסטוריה בתצוגת דיווח ─────────────────────────
+
+export type HistoryKind = 'create' | 'mail' | 'restore' | 'update';
+
+/** שורה בתצוגת הדיווח: מה קרה, מתי ומי (חסר — לא ידוע, למשל השרת). */
+export type HistoryLine = { kind: HistoryKind; at: number; who?: string };
+
+export const HISTORY_LABELS: Record<HistoryKind, string> = {
+  create: 'נוצר',
+  mail: 'התקבל מהמייל',
+  restore: 'שוחזר',
+  update: 'עודכן',
+};
+
+const whoName = (w?: { name: string; email: string }) => (w ? w.name || w.email || undefined : undefined);
+
+/**
+ * מתי ומי יצר את הדיווח ומי עדכן אותו לאחרונה — לתצוגת הדיווח.
+ * המקור העיקרי — יומן הפעולות (שומר מי ביצע, גם כשזה הבעלים). כשאין רשומה ביומן
+ * (דיווח ישן מ־90 יום / מלפני היומן) — חותמות הדיווח עצמו: `createdAt` / `updatedAt`,
+ * והמבצע — `by` (מורשה), ובלעדיו — בעל החשבון (`ownerName`).
+ */
+export function reportHistory(
+  report: Pick<WorkReport, 'id' | 'createdAt' | 'updatedAt' | 'viaEmail' | 'by'>,
+  log: readonly LogEntry[],
+  ownerName?: string,
+): HistoryLine[] {
+  const mine = log.filter((e) => e.entity === 'report' && e.entityId === report.id).sort((a, b) => a.at - b.at);
+  // מורשה מסומן ב־`by` רק על הכתיבה האחרונה; בלעדיו — הבעלים.
+  const lastWriter = whoName(report.by) ?? (ownerName || undefined);
+
+  // יצירה: הרשומה האחרונה מסוג יצירה (אחרי מחיקה ושחזור — השחזור).
+  const born = [...mine].reverse().find((e) => e.action === 'create' || e.action === 'mail' || e.action === 'restore');
+  let created: HistoryLine;
+  if (born) {
+    const kind: HistoryKind = born.action === 'mail' ? 'mail' : born.action === 'restore' ? 'restore' : 'create';
+    created = { kind, at: born.at, ...(born.action === 'mail' ? {} : { who: whoName(born.who) }) };
+  } else if (report.viaEmail?.receivedAt) {
+    created = { kind: 'mail', at: report.viaEmail.receivedAt };
+  } else {
+    created = { kind: 'create', at: report.createdAt, who: report.updatedAt ? undefined : lastWriter };
+  }
+  if (created.who === undefined) delete created.who;
+
+  const lines: HistoryLine[] = [created];
+  const lastUpdate = [...mine].reverse().find((e) => (e.action === 'update' || e.action === 'undo') && e.at > created.at);
+  if (lastUpdate) {
+    const who = whoName(lastUpdate.who);
+    lines.push({ kind: 'update', at: lastUpdate.at, ...(who ? { who } : {}) });
+  } else if (report.updatedAt && report.updatedAt > created.at) {
+    lines.push({ kind: 'update', at: report.updatedAt, ...(lastWriter ? { who: lastWriter } : {}) });
+  }
+  return lines;
+}
+
+const p2 = (n: number) => String(n).padStart(2, '0');
+
+/** "26/11/2026 · 21:05" */
+export function historyWhen(ms: number): string {
+  const d = new Date(ms);
+  return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} · ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+}

@@ -38,6 +38,8 @@ import { ViaEmail } from '../components/ViaEmail';
 import { InfoLine } from '../components/InfoLine';
 import { useSessionNotes } from '../components/useSessionNotes';
 import { FLAG_LABEL, noteFor } from '../lib/sessionNotes';
+import { HISTORY_LABELS, historyWhen, loadLog, reportHistory, type HistoryLine } from '../lib/activityLog';
+import { authUser, getAccess } from '../lib/sync';
 
 const WEEKDAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 
@@ -58,6 +60,8 @@ export default function ReportViewScreen() {
     course?: Course;
     /** דיווחים נוספים על אותו מפגש (כפילות) */
     duplicates: WorkReport[];
+    /** מתי ומי יצר / עדכן לאחרונה (יומן הפעולות) */
+    history: HistoryLine[];
   } | null>(null);
   /** הדיווח כבר הוצג — אם נעלם בחזרה מהעריכה, הוא נמחק */
   const hadReport = useRef(false);
@@ -66,9 +70,9 @@ export default function ReportViewScreen() {
 
   // נטען מחדש בכל חזרה למסך — כדי לשקף עריכה שנשמרה באשף.
   useScreenData(
-    () => Promise.all([loadReports(), loadWorkplaces(), loadPayrollStatus(), loadCourses()]),
+    () => Promise.all([loadReports(), loadWorkplaces(), loadPayrollStatus(), loadCourses(), loadLog().catch(() => [])]),
     [id],
-    ([reports, wps, st, crs]) => {
+    ([reports, wps, st, crs, log]) => {
       const report = reports.find((r) => r.id === id) ?? null;
       const workplace = report ? wps.find((w) => w.id === report.workplaceId) : undefined;
       let lockedStart: string | null = null;
@@ -98,7 +102,10 @@ export default function ReportViewScreen() {
       }
       hadReport.current = Boolean(report);
       const duplicates = report ? sameSessionReports(report, reports) : [];
-      setData({ report, workplace, lockedStart, paid, course, duplicates });
+      // בלי `by` הכותב הוא בעל החשבון: בחשבון ששותף — שמו מההרשאה, אחרת המשתמש המחובר.
+      const owner = getAccess() ? getAccess()?.ownerName : authUser()?.name || authUser()?.email;
+      const history = report ? reportHistory(report, log, owner || undefined) : [];
+      setData({ report, workplace, lockedStart, paid, course, duplicates, history });
     },
   );
 
@@ -139,7 +146,7 @@ export default function ReportViewScreen() {
       : undefined;
 
   // מבנה קומפקטי לפי חשיבות: מה (קורס, מקום) וכמה (שכר) → מתי → השעות →
-  // פרטים משניים בשורה קטנה → מי דיווח. הנעילה והמייל — שורות מקופלות בכרטיס נפרד.
+  // פרטים משניים בשורה קטנה → מתי ומי יצר ועדכן. הנעילה והמייל — שורות מקופלות בכרטיס נפרד.
   const workplaceName = workplace?.name ?? 'מקום עבודה שנמחק';
   const title = report.note || workplaceName;
   const notes: string[] = [
@@ -196,7 +203,17 @@ export default function ReportViewScreen() {
         </View>
 
         <InfoLine parts={details} style={styles.small} />
-        {report.by ? <Text style={styles.small}>דווח ע״י {report.by.name || report.by.email}</Text> : null}
+        {data.history.length ? (
+          <View style={styles.history}>
+            {data.history.map((h) => (
+              <InfoLine
+                key={h.kind}
+                parts={[h.who ? `${HISTORY_LABELS[h.kind]} ע״י ${h.who}` : HISTORY_LABELS[h.kind], historyWhen(h.at)]}
+                style={styles.small}
+              />
+            ))}
+          </View>
+        ) : null}
       </View>
 
       {payrollLabel || report.viaEmail ? (
@@ -321,6 +338,12 @@ const makeStyles = (colors: AppColors) =>
     tileLabel: { fontSize: 12, color: colors.textMuted, textAlign: TEXT_RIGHT },
     tileValue: { fontSize: 17, fontWeight: '700', color: colors.text, textAlign: TEXT_RIGHT },
     small: { fontSize: 12, color: colors.textMuted, textAlign: TEXT_RIGHT },
+    history: {
+      gap: 2,
+      paddingTop: spacing.xs,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+    },
     linksCard: { backgroundColor: colors.surface, borderRadius: radius.md, paddingHorizontal: spacing.md, ...cardShadow },
     linkRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, minHeight: 44 },
     linkRowBorder: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
