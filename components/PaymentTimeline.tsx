@@ -13,7 +13,7 @@ import { Pressable } from './Pressable';
 import { EnterChevron, FoldChevron } from './Chevrons';
 import { isoDate, shortDate } from '../lib/dashboard';
 import type { ReactNode } from 'react';
-import type { ScheduledPayment } from '../lib/forecast';
+import { paymentKey, type ScheduledPayment } from '../lib/forecast';
 import { money } from '../lib/travel';
 import { AMOUNT_MODE_LABEL, useAmountMode } from '../lib/amountMode';
 import { useTheme } from '../theme/ThemeContext';
@@ -161,7 +161,7 @@ export function PaymentTimeline({
                 .reverse()
                 .map((p, i) => (
                   <View
-                    key={`${p.workplace.id}|${p.period.start}`}
+                    key={paymentKey(p)}
                     style={[styles.dot, dotStyle(p), i > 0 && { marginTop: STEP - DOT }]}
                     accessibilityLabel={`${p.workplace.name} ${dm(p.expected)}`}
                   />
@@ -199,10 +199,12 @@ export function PaymentTimeline({
           const s = stateText(p);
           return (
             <Pressable
-              key={`${p.workplace.id}|${p.period.start}`}
+              key={paymentKey(p)}
               accessibilityRole="button"
               onPress={() =>
-                router.push({ pathname: '/payroll-report', params: { wp: p.workplace.id, start: p.period.start } })
+                p.due
+                  ? router.push('/opening')
+                  : router.push({ pathname: '/payroll-report', params: { wp: p.workplace.id, start: p.period.start } })
               }
               style={({ pressed }) => [styles.row, pressed && styles.pressed]}
             >
@@ -213,7 +215,7 @@ export function PaymentTimeline({
                   {p.workplace.name}
                 </Text>
                 <Text style={[styles.rowState, s.warn && styles.warn]} numberOfLines={1}>
-                  {s.text}
+                  {p.due ? `מלפני נקודת הפתיחה${p.due.note ? ` · ${p.due.note}` : ''} · ${s.text}` : s.text}
                 </Text>
               </View>
               <View style={styles.rowAmounts}>
