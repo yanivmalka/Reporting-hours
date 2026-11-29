@@ -6,7 +6,9 @@ import { Text } from '../components/Text';
 import { Pressable } from '../components/Pressable';
 import { Screen } from '../components/Screen';
 import { dateRange, deadlineRelative } from '../lib/dashboard';
-import { loadPayrollStatus, payrollItems, pendingPayroll, periodTitle, type PayrollItem } from '../lib/payroll';
+import { loadPayrollStatus, PAYROLL_STATE_LABELS, payrollItems, payrollState, pendingPayroll, periodTitle, type PayrollItem } from '../lib/payroll';
+import { loadCourses, workplacesWithActiveCourse } from '../lib/courses';
+import { isoDate } from '../lib/dates';
 import { loadReports } from '../lib/reports';
 import { loadWorkplaces } from '../lib/workplaces';
 import { TEXT_RIGHT } from '../theme/align';
@@ -39,10 +41,12 @@ function PayrollScreen() {
   const toggle = (k: keyof typeof open) => setOpen((o) => ({ ...o, [k]: !o[k] }));
 
   useScreenData(
-    () => Promise.all([loadWorkplaces(), loadReports(), loadPayrollStatus()]),
+    () => Promise.all([loadWorkplaces(), loadReports(), loadPayrollStatus(), loadCourses()]),
     [],
-    ([w, r, st]) => {
-      setItems(payrollItems(w, r, st));
+    ([w, r, st, crs]) => {
+      // החודש הנוכחי — רק מקומות עם קורס פעיל (או שכבר יש להם דיווח / סטטוס בתקופה).
+      const today = new Date();
+      setItems(payrollItems(w, r, st, today, workplacesWithActiveCourse(crs, isoDate(today))));
     },
   );
 
@@ -63,7 +67,11 @@ function PayrollScreen() {
       params: { wp: i.workplace.id, start: i.period.start },
     });
 
-  const Row = ({ item, kind }: { item: PayrollItem; kind: 'pending' | 'current' | 'sent' }) => (
+  const Row = ({ item, kind }: { item: PayrollItem; kind: 'pending' | 'current' | 'sent' }) => {
+    // התגית לפי הסטטוס השמור — גם בחודש הנוכחי (דוח שסומן כנשלח לא נשאר "בהכנה").
+    const state = payrollState(item);
+    const sentOrPaid = state === 'sent' || state === 'paid';
+    return (
     <Pressable
       onPress={() => openItem(item)}
       style={({ pressed }) => [
@@ -79,32 +87,27 @@ function PayrollScreen() {
         <Text
           style={[
             styles.badge,
-            kind === 'pending' && styles.badgePending,
-            kind === 'sent' && styles.badgeSent,
+            state === 'pending' && styles.badgePending,
+            (state === 'sent' || state === 'paid') && styles.badgeSent,
           ]}
         >
-          {kind === 'sent'
-            ? '✓ נשלח'
-            : kind === 'current'
-              ? 'בהכנה'
-              : item.status.generatedAt
-                ? 'מייל נוצר'
-                : 'ממתין'}
+          {PAYROLL_STATE_LABELS[state]}
         </Text>
       </View>
       <Text style={styles.rowMeta}>
         {periodTitle(item.period)} · {dateRange(item.period.start, item.period.end)} · {item.reports}{' '}
         דיווחים
-        {kind === 'sent' && item.status.sentAt
+        {sentOrPaid && item.status.sentAt
           ? <> · נשלח <DateText iso={new Date(item.status.sentAt).toISOString().slice(0, 10)} /></>
           : ''}
-        {kind === 'current' ? ` · יום אחרון לדיווח: ${deadlineRelative(item.period.end).text}` : ''}
+        {kind === 'current' && !sentOrPaid ? ` · יום אחרון לדיווח: ${deadlineRelative(item.period.end).text}` : ''}
       </Text>
       {kind === 'pending' && !item.workplace.payrollEmail ? (
         <Text style={styles.warn}>לא הוגדר מייל לשכר למקום זה</Text>
       ) : null}
     </Pressable>
-  );
+    );
+  };
 
   return (
     <Screen>
@@ -133,7 +136,7 @@ function PayrollScreen() {
       )}
 
       <SectionHeader
-        title={`החודש הנוכחי — בהכנה (${current.length})`}
+        title={`החודש הנוכחי (${current.length})`}
         open={open.current}
         onToggle={() => toggle('current')}
         styles={styles}

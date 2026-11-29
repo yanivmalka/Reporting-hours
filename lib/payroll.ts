@@ -107,12 +107,17 @@ export type PayrollItem = {
   status: PayrollStatus;
 };
 
-/** כל הדוחות הרלוונטיים: התקופה הנוכחית + עד 6 קודמות שיש בהן דיווחים. */
+/**
+ * כל הדוחות הרלוונטיים: התקופה הנוכחית + עד 6 קודמות שיש בהן דיווחים.
+ * `active` — מקומות עם קורס פעיל (`workplacesWithActiveCourse`): כשניתן, התקופה הנוכחית
+ * מוצגת רק להם — או למקום שכבר יש לו בה דיווח או סטטוס (נשלח / מייל נוצר / שולם).
+ */
 export function payrollItems(
   workplaces: readonly Workplace[],
   reports: readonly WorkReport[],
   statuses: StatusMap,
   today: Date = new Date(),
+  active?: ReadonlySet<string>,
 ): PayrollItem[] {
   const todayIso = isoDate(today);
   const items: PayrollItem[] = [];
@@ -121,17 +126,38 @@ export function payrollItems(
     recentPeriods(w, 6, today).forEach((period, i) => {
       const n = mine.filter((r) => r.date >= period.start && r.date <= period.end).length;
       if (n === 0 && i > 0) return;
+      const status = statuses[statusKey(w.id, period.start)] ?? {};
+      const hasStatus = Boolean(status.sentAt || status.paidAt || status.generatedAt);
+      if (i === 0 && n === 0 && active && !active.has(w.id) && !hasStatus) return;
       items.push({
         workplace: w,
         period,
         reports: n,
         closed: period.end < todayIso,
-        status: statuses[statusKey(w.id, period.start)] ?? {},
+        status,
       });
     });
   }
   return items;
 }
+
+export type PayrollState = 'paid' | 'sent' | 'generated' | 'pending' | 'preparing';
+
+/** מצב הדוח לתגית ברשימה — לפי הסטטוס השמור, גם בתקופה שעוד לא הסתיימה. */
+export function payrollState(item: Pick<PayrollItem, 'status' | 'closed'>): PayrollState {
+  if (item.status.paidAt) return 'paid';
+  if (item.status.sentAt) return 'sent';
+  if (item.status.generatedAt) return 'generated';
+  return item.closed ? 'pending' : 'preparing';
+}
+
+export const PAYROLL_STATE_LABELS: Record<PayrollState, string> = {
+  paid: '✓ שולם',
+  sent: '✓ נשלח',
+  generated: 'מייל נוצר',
+  pending: 'ממתין',
+  preparing: 'בהכנה',
+};
 
 /** דוחות שממתינים לשליחה: תקופה שהסתיימה, יש דיווחים, ולא סומן כנשלח. */
 export function pendingPayroll(items: readonly PayrollItem[]): PayrollItem[] {
