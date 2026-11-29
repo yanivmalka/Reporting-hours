@@ -38,7 +38,7 @@
 | בסיס חישוב שכר (ברירת מחדל ישנה; לכל מקום — `Workplace.payBasis`) | `lib/payBasis.tsx` | `reporting-hours/pay-basis/v1` |
 | תאריך התחלת עבודה עם המערכת | `lib/trackingStart.ts` | `reporting-hours/tracking-start/v1` |
 | נקודת פתיחה מדו"ח שכר קודם (ימים, שעות, קורס — נספרת בצפי כדיווח, "הוזן ידנית") | `lib/openingBalance.ts` | `reporting-hours/opening-balance/v1` |
-| סכומים לתשלום מלפני נקודת הפתיחה (לכל מקום כמה סכומים, עם מועד תשלום צפוי ו"התקבל" — מוצגים בלוח הבקרה במועדי התשלום ובפירוט התשלומים; `duePayments` ב־`lib/forecast.ts`) | `lib/openingDues.ts` | `reporting-hours/opening-dues/v1` |
+| סכומים לתשלום מלפני נקודת הפתיחה (לכל מקום כמה סכומים, עם מועד תשלום צפוי ו"התקבל" — מוצגים בלוח הבקרה במועדי התשלום ובפירוט התשלומים; `duePayments` ו־`forecastYear` ב־`lib/forecast.ts` — נספרים בצפי ובדווח של חודש המועד הצפוי; `components/WorkplaceOpening.tsx` — בדף מקום עבודה) | `lib/openingDues.ts` | `reporting-hours/opening-dues/v1` |
 | רמת הקיבוץ המשותפת של דיווחים (`workplace` / `course` / `courseDay`; ערכים ישנים `merged`/`split` מומרים) — לוח הבקרה, יומן, דוח שכר ומייל, ייצוא | `lib/courseGrouping.ts` | `reporting-hours/course-grouping/v1` |
 | מצב צפייה בלבד (במכשיר) | `lib/viewOnly.ts` | `reporting-hours/view-only/v1` |
 | יומן פעולות — כל שינוי בדיווחים עם הגרסאות לפני / אחרי (מסונכרן, 90 יום) | `lib/activityLog.ts`, `lib/activityUndo.ts`, `app/activity.tsx` | `reporting-hours/activity-log/v1` |

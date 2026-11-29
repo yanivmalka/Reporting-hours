@@ -22,12 +22,14 @@ import { hebrewRange } from '../lib/hebrewDate';
 import { unbreakable } from '../components/DateText';
 import { EnterChevron } from '../components/Chevrons';
 import { FoldSection } from '../components/FoldSection';
+import { WorkplaceOpening } from '../components/WorkplaceOpening';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { useShowHebrewDates } from '../lib/hebrewDatePref';
 import { courseAmounts, recentForecasts, STATUS_LABEL, type PeriodForecast } from '../lib/forecast';
 import { reportPay } from '../lib/pay';
 import { basisFor, usePayBasis } from '../lib/payBasis';
 import { loadOpenings } from '../lib/openingBalance';
+import { loadOpeningDues } from '../lib/openingDues';
 import { loadPayrollStatus, type StatusMap } from '../lib/payroll';
 import { parseTime } from '../lib/time';
 import { ARRIVAL_MODE_LABELS, deadlineLabel, isArchived, loadWorkplaces, setWorkplaceArchived, paymentTermsLabel, taxPercentOf, taxStatus, workplaceAt, type Workplace } from '../lib/workplaces';
@@ -64,7 +66,7 @@ export default function WorkplaceDetailScreen() {
   const showHeb = useShowHebrewDates();
 
   const { reload } = useScreenData(
-    () => Promise.all([loadWorkplaces(), loadReports(), loadCourses(), loadPayrollStatus(), loadOpenings()]),
+    () => Promise.all([loadWorkplaces(), loadReports(), loadCourses(), loadPayrollStatus(), loadOpenings(), loadOpeningDues()]),
     [id],
     ([list, reports, courses, statuses]) => {
       const workplace = list.find((w) => w.id === id);
@@ -327,6 +329,8 @@ export default function WorkplaceDetailScreen() {
           {w.address ? <InfoRow label="כתובת" value={w.address} last /> : null}
         </View>
       </FoldSection>
+
+      <WorkplaceOpening w={w} courses={courses} />
 
       <Text style={styles.section}>קורסים</Text>
       <SegmentedControl<CourseStatus>
