@@ -98,7 +98,11 @@ export function ReportCard({ report, workplaceName, pay, travel, locked, onPress
         </View>
         {locked ? (
           <View style={styles.lockChip}>
-            <Text style={styles.lockText}>🔒 נשלח לשכר</Text>
+            {/* האימוג'י בטקסט נפרד ושורה אחת — באנדרואיד טקסט מודגש עם אימוג'י נמדד צר מדי ו"לשכר" נחתך */}
+            <Text style={styles.lockIcon}>🔒</Text>
+            <Text style={styles.lockText} numberOfLines={1}>
+              נשלח לשכר
+            </Text>
           </View>
         ) : null}
       </View>
@@ -126,6 +130,10 @@ const makeStyles = (colors: AppColors) =>
     },
     pressed: { opacity: 0.85 },
     lockChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      flexShrink: 0,
       paddingHorizontal: 10,
       paddingVertical: 4,
       borderRadius: 12,
@@ -133,7 +141,8 @@ const makeStyles = (colors: AppColors) =>
       borderWidth: 1,
       borderColor: colors.border,
     },
-    lockText: { fontSize: 12, fontWeight: '600', color: colors.textMuted },
+    lockIcon: { fontSize: 12 },
+    lockText: { fontSize: 12, fontWeight: '600', color: colors.textMuted, flexShrink: 0 },
     actions: {
       flexDirection: 'row',
       marginTop: spacing.xs,
