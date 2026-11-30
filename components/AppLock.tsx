@@ -2,7 +2,8 @@
  * נעילת המידע הכספי (lib/appLock.ts):
  *  - `FinanceGate` — מסך כספי שלם (לוח בקרה, דוחות שכר, תשלומים, תיאום מס): כשנעול, במקום התוכן
  *    מוצגת בקשת זיהוי (וחלון הזיהוי נפתח מיד). אחרי פתיחה המנעול הסגור מתחלף בפתוח, ורק אחרי
- *    השהייה קצרה (כ־1.7 שנ׳ בסך הכול) מוצגים הנתונים.
+ *    השהייה קצרה (כ־1.7 שנ׳ בסך הכול) מוצגים הנתונים. התוכן מרונדר כבר מתחת לשער (שקוף), כך שהטעינה
+ *    והחישוב נעשים ברקע ולא אחרי האנימציה. נשאר נעול בלי זיהוי — אחרי `LOCK_RETURN_S` שניות חזרה לדף הבית.
  *  - `FinanceSection` — קבוצה בתוך מסך (תנאי שכר בעריכת מקום עבודה): כשנעולה — שורה "מידע כספי נעול · פתיחה".
  *  - `AppLockSetting` — תיבת הסימון בדף "הגדרות" (app/preferences.tsx).
  *  - `FinanceLockToggle` — מתג קטן בדף הבית: מנעול סגור (הצגה) / פתוח (נעילה).
@@ -15,6 +16,8 @@ import { Button } from './Button';
 import { Icon } from './Icon';
 import { Pressable } from './Pressable';
 import { Checkbox } from './Checkbox';
+import { useToast } from './Toast';
+import { useIsFocused, useRouter } from 'expo-router';
 import {
   appLockPlatform,
   lockAvailable,
@@ -42,11 +45,21 @@ const UNLOCK_HOLD_MS = 900;
 
 type GatePhase = 'locked' | 'revealing' | 'open';
 
+/** מסך נעול בלי זיהוי — אחרי כמה שניות חוזרים לדף הבית (בקשת המשתמש 30.11.2026). */
+const LOCK_RETURN_S = 8;
+
 export function FinanceGate({ children }: { children: ReactNode }) {
   const locked = useFinanceLocked();
   useMarkFinanceScreen(true);
   const { colors, paletteId } = useTheme();
+  const router = useRouter();
+  const { showToast } = useToast();
+  // רק המסך שמוצג סופר לאחור — מסך כספי שנשאר מאחור בערימה לא יקפיץ לדף הבית ממסך אחר.
+  const focused = useIsFocused();
   const [failed, setFailed] = useState(false);
+  /** חלון הזיהוי של המערכת פתוח — לא סופרים לאחור בזמן שהמשתמש מזדהה */
+  const [authing, setAuthing] = useState(false);
+  const [left, setLeft] = useState(LOCK_RETURN_S);
   // השלב נגזר בזמן הרינדור — כך אין רינדור ביניים שבו הנתונים מוצגים לפני המעבר.
   const [phase, setPhase] = useState<GatePhase>(locked ? 'locked' : 'open');
   if (locked && phase !== 'locked') setPhase('locked');
@@ -55,11 +68,26 @@ export function FinanceGate({ children }: { children: ReactNode }) {
   const swap = useRef(new Animated.Value(0)).current;
   const images = brandImages(paletteId);
   async function open() {
-    setFailed(!(await unlockFinance()));
+    setAuthing(true);
+    setLeft(LOCK_RETURN_S);
+    const ok = await unlockFinance();
+    setAuthing(false);
+    setFailed(!ok);
   }
   useEffect(() => {
     if (locked) void open();
   }, [locked]);
+  // נשאר נעול בלי זיהוי — ספירה לאחור, ובסופה חזרה לדף הבית (המידע לא נשאר פתוח לעין על המסך).
+  useEffect(() => {
+    if (phase !== 'locked' || authing || !focused) return;
+    if (left <= 0) {
+      showToast('המידע הכספי נשאר נעול — כך הוא מוגן');
+      router.dismissTo('/');
+      return;
+    }
+    const timer = setTimeout(() => setLeft((n) => n - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [phase, authing, focused, left, router, showToast]);
   useEffect(() => {
     if (phase === 'locked') {
       swap.setValue(0);
@@ -81,43 +109,64 @@ export function FinanceGate({ children }: { children: ReactNode }) {
       clearTimeout(timer);
     };
   }, [phase, swap]);
-  if (phase === 'open') return <>{children}</>;
+  const isOpen = phase === 'open';
   const pop = swap.interpolate({
     inputRange: [0, 0.5, 1],
     outputRange: [1, 1.1, 1],
   });
+  // התוכן מרונדר מתחת לשער כבר בזמן הנעילה והאנימציה — הטעינה והחישוב (לוח הבקרה וכו') נעשים
+  // ברקע, ובסוף האנימציה הנתונים מוכנים להצגה מיד. הוא שקוף, לא לחיץ ומוסתר מקוראי מסך עד הפתיחה;
+  // אותו עץ נשאר מורכב גם אחרי הפתיחה (רק הסגנון משתנה), כך שאין טעינה שנייה.
   return (
-    <View style={[styles.gate, { backgroundColor: colors.background }]}>
-      <Animated.View style={[styles.gateIcon, { transform: [{ scale: pop }] }]}>
-        <Animated.Image
-          source={images.locked}
-          style={[
-            StyleSheet.absoluteFill,
-            styles.gateImage,
-            {
-              opacity: swap.interpolate({
-                inputRange: [0, 1],
-                outputRange: [1, 0],
-              }),
-            },
-          ]}
-          accessibilityIgnoresInvertColors
-          accessibilityLabel={revealing ? undefined : 'שעון החול של שיעור עם מנעול במקום המטבעות'}
-        />
-        <Animated.Image
-          source={images.unlocked}
-          style={[StyleSheet.absoluteFill, styles.gateImage, { opacity: swap }]}
-          accessibilityIgnoresInvertColors
-          accessibilityLabel={revealing ? 'שעון החול של שיעור עם המטבעות ומנעול פתוח' : undefined}
-        />
-      </Animated.View>
-      <Text style={[styles.title, { color: colors.text }]}>{revealing ? 'המידע הכספי נפתח' : 'מידע כספי נעול'}</Text>
-      <Text style={[styles.body, { color: colors.textMuted }]}>
-        {revealing ? ' ' : failed ? 'הזיהוי לא הושלם. אפשר לנסות שוב.' : 'פתיחה בטביעת אצבע או בקוד המכשיר.'}
-      </Text>
-      <View style={[styles.button, revealing && styles.hidden]} pointerEvents={revealing ? 'none' : 'auto'}>
-        <Button label="פתיחה" onPress={() => void open()} />
+    <View style={styles.gateRoot}>
+      <View
+        style={isOpen ? styles.gateRoot : styles.prerender}
+        pointerEvents={isOpen ? 'auto' : 'none'}
+        importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'}
+        accessibilityElementsHidden={!isOpen}
+      >
+        {children}
       </View>
+      {isOpen ? null : (
+        <View style={[StyleSheet.absoluteFill, styles.gate, { backgroundColor: colors.background }]}>
+          <Animated.View style={[styles.gateIcon, { transform: [{ scale: pop }] }]}>
+            <Animated.Image
+              source={images.locked}
+              style={[
+                StyleSheet.absoluteFill,
+                styles.gateImage,
+                {
+                  opacity: swap.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [1, 0],
+                  }),
+                },
+              ]}
+              accessibilityIgnoresInvertColors
+              accessibilityLabel={revealing ? undefined : 'שעון החול של שיעור עם מנעול במקום המטבעות'}
+            />
+            <Animated.Image
+              source={images.unlocked}
+              style={[StyleSheet.absoluteFill, styles.gateImage, { opacity: swap }]}
+              accessibilityIgnoresInvertColors
+              accessibilityLabel={revealing ? 'שעון החול של שיעור עם המטבעות ומנעול פתוח' : undefined}
+            />
+          </Animated.View>
+          <Text style={[styles.title, { color: colors.text }]}>{revealing ? 'המידע הכספי נפתח' : 'מידע כספי נעול'}</Text>
+          <Text style={[styles.body, { color: colors.textMuted }]}>
+            {revealing ? ' ' : failed ? 'הזיהוי לא הושלם. אפשר לנסות שוב.' : 'פתיחה בטביעת אצבע או בקוד המכשיר.'}
+          </Text>
+          <View style={[styles.button, revealing && styles.hidden]} pointerEvents={revealing ? 'none' : 'auto'}>
+            <Button label="פתיחה" onPress={() => void open()} />
+          </View>
+          <Text
+            style={[styles.body, { color: colors.textMuted }, (revealing || authing) && styles.hidden]}
+            accessibilityLiveRegion="polite"
+          >
+            {`כדי לשמור על המידע שלך — חזרה לדף הבית בעוד ${left} שנ׳`}
+          </Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -238,6 +287,8 @@ const styles = StyleSheet.create({
   gateIcon: { width: 120, height: 120 },
   gateImage: { width: 120, height: 120, borderRadius: 28 },
   hidden: { opacity: 0 },
+  gateRoot: { flex: 1 },
+  prerender: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0 },
   gate: {
     flex: 1,
     alignItems: 'center',
