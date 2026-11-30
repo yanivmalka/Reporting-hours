@@ -23,7 +23,7 @@ import { currentPeriods, dateRange, monthName, periodMonthKey, monthlyTrend, rou
 import { loadCourses, type Course } from '../lib/courses';
 import { groupCoursesForDisplay, useGroupLevel } from '../lib/courseGrouping';
 import { GroupLevelPicker } from '../components/GroupLevelPicker';
-import { forecastMonths, monthsInView, paymentOrder, paymentSchedule, semesterOf, shiftAnchor, STATUS_LABEL, type ChartResolution, type ForecastMode, type MonthRef, type PeriodStatus } from '../lib/forecast';
+import { forecastMonths, monthsInView, workplaceOrder, paymentSchedule, semesterOf, shiftAnchor, STATUS_LABEL, type ChartResolution, type ForecastMode, type MonthRef, type PeriodStatus } from '../lib/forecast';
 import { hebrewMonthNames, hebrewYearSpan } from '../lib/hebrewDate';
 import { loadPayrollStatus, type StatusMap } from '../lib/payroll';
 import { basisFor, usePayBasis } from '../lib/payBasis';
@@ -412,8 +412,8 @@ function DashboardScreen() {
       </View>
     );
   };
-  // לפי מועד התשלום הצפוי ואז א״ב — לא לפי הסכום, כדי שהחלפת נטו / ברוטו לא תזיז שורות.
-  const rows = paymentOrder(
+  // לפי א״ב בשתי התצוגות — לא לפי סכום או מועד, כדי שהחלפת נטו / ברוטו או תצוגה לא תזיז שורות.
+  const rows = workplaceOrder(
     rowsAll.filter((r) => r.reported > 0 || r.planned > 0),
   );
   const scaleRows = Math.max(0, ...rows.map((r) => r.reported)) * HEADROOM || Math.max(1, ...rows.map((r) => r.planned));

@@ -426,23 +426,12 @@ export const STATUS_LABEL: Record<PeriodStatus, string> = {
 };
 
 /**
- * סדר קבוע לרשימת המקומות בלוח הבקרה — לפי מועד התשלום הצפוי הקרוב (המוקדם
- * מבין התקופות בתצוגה שיש בהן סכום), ובשוויון / בלי תשלום — לפי א״ב. לא תלוי
- * בסכומים, כדי שהחלפת נטו / ברוטו לא תזיז שורות.
+ * סדר קבוע לרשימת המקומות בלוח הבקרה — לפי א״ב, בשתי התצוגות ("לפי חודש עבודה"
+ * ו"לפי מועד תשלום"; בקשת המשתמש 30.11.2026). לא תלוי בסכומים או במועדים,
+ * כדי שהחלפת נטו / ברוטו או תצוגה לא תזיז שורות.
  */
-export function paymentOrder<R extends { workplace: Pick<Workplace, 'name'>; periods: readonly PeriodForecast[] }>(
-  rows: readonly R[],
-): R[] {
-  const firstPay = (r: R) =>
-    r.periods
-      .filter((p) => p.reported > 0 || p.planned > 0)
-      .reduce<string | null>((m, p) => (m == null || p.expected < m ? p.expected : m), null);
-  return [...rows].sort((a, b) => {
-    const x = firstPay(a);
-    const y = firstPay(b);
-    if (x !== y) return x == null ? 1 : y == null ? -1 : x.localeCompare(y);
-    return a.workplace.name.localeCompare(b.workplace.name, 'he');
-  });
+export function workplaceOrder<R extends { workplace: Pick<Workplace, 'name'> }>(rows: readonly R[]): R[] {
+  return [...rows].sort((a, b) => a.workplace.name.localeCompare(b.workplace.name, 'he'));
 }
 
 // ───────────────────────── רזולוציות תצוגה ─────────────────────────
