@@ -24,13 +24,15 @@ import { useAccess } from './Access';
 import {
   addOpeningDue,
   deleteOpeningDue,
+  dueWorkMonth,
+  prevMonthKey,
   updateOpeningDue,
   useOpeningDues,
   type OpeningDue,
   type OpeningDueDraft,
 } from '../lib/openingDues';
 import { activeWorkplaces, type Workplace } from '../lib/workplaces';
-import { shortDate } from '../lib/dashboard';
+import { monthName, shortDate } from '../lib/dashboard';
 import { money } from '../lib/travel';
 import { todayISO } from '../lib/time';
 import { useThemedStyles } from '../theme/useThemedStyles';
@@ -39,7 +41,19 @@ import { useTheme } from '../theme/ThemeContext';
 import { cardShadow, radius, spacing, type AppColors } from '../theme/colors';
 import { TEXT_RIGHT } from '../theme/align';
 
-type Form = { id: string | null; workplaceId: string; amount: string; expected: string; received: boolean; paidAt: string; note: string };
+type Form = { id: string | null; workplaceId: string; amount: string; expected: string; workMonth: string; received: boolean; paidAt: string; note: string };
+
+/** אפשרויות "חודש העבודה": שנתיים אחורה ועד החודש הנוכחי (ועוד החודש השמור, אם ישן יותר). */
+function workMonthOptions(keep: string): { value: string; label: string }[] {
+  const now = new Date();
+  const keys: string[] = [];
+  for (let i = 0; i < 24; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    keys.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  }
+  if (keep && !keys.includes(keep)) keys.push(keep);
+  return keys.sort((a, b) => b.localeCompare(a)).map((k) => ({ value: k, label: monthName(k) }));
+}
 
 const parseAmount = (s: string) => {
   const n = Number(s.trim().replace(',', '.'));
@@ -61,7 +75,17 @@ export function OpeningDues({ workplaces }: { workplaces: readonly Workplace[] }
 
   const startNew = () => {
     setTried(false);
-    setForm({ id: null, workplaceId: choices[0]?.id ?? '', amount: '', expected: todayISO(), received: false, paidAt: todayISO(), note: '' });
+    setForm({
+      id: null,
+      workplaceId: choices[0]?.id ?? '',
+      amount: '',
+      expected: todayISO(),
+      // ברירת מחדל: החודש הקודם — סכום מלפני נקודת הפתיחה הוא בדרך כלל על עבודה שכבר הסתיימה
+      workMonth: prevMonthKey(todayISO().slice(0, 7)),
+      received: false,
+      paidAt: todayISO(),
+      note: '',
+    });
   };
   const startEdit = (d: OpeningDue) => {
     setTried(false);
@@ -70,6 +94,7 @@ export function OpeningDues({ workplaces }: { workplaces: readonly Workplace[] }
       workplaceId: d.workplaceId,
       amount: String(d.amount),
       expected: d.expected,
+      workMonth: dueWorkMonth(d),
       received: !!d.paidAt,
       paidAt: d.paidAt ?? todayISO(),
       note: d.note ?? '',
@@ -93,6 +118,7 @@ export function OpeningDues({ workplaces }: { workplaces: readonly Workplace[] }
       workplaceId: form.workplaceId,
       amount,
       expected: form.expected,
+      workMonth: form.workMonth,
       ...(form.received ? { paidAt: form.paidAt } : {}),
       ...(form.note.trim() ? { note: form.note.trim() } : {}),
     };
@@ -123,8 +149,8 @@ export function OpeningDues({ workplaces }: { workplaces: readonly Workplace[] }
         <Text style={styles.title}>סכומים לתשלום מלפני נקודת הפתיחה</Text>
         <Text style={styles.sub}>
           כסף שכבר מגיע לך על עבודה מלפני שהתחלת עם המערכת ועוד לא התקבל. אפשר להגדיר כמה סכומים לכל
-          מקום עבודה, כל אחד עם מועד תשלום צפוי. הם מופיעים בלוח הבקרה במועדי התשלום ובפירוט התשלומים,
-          עד שמסמנים ״התקבל״. הסכום הוא מה שצפוי להתקבל בפועל — בלי חישוב מס נוסף.
+          מקום עבודה, כל אחד עם חודש העבודה שהוא משולם עליו ומועד תשלום צפוי. הם מופיעים בלוח הבקרה —
+          ״לפי חודש עבודה״ בחודש העבודה, ״לפי מועד תשלום״ בחודש המועד — עד שמסמנים ״התקבל״. הסכום הוא מה שצפוי להתקבל בפועל — בלי חישוב מס נוסף.
         </Text>
       </View>
 
@@ -144,6 +170,17 @@ export function OpeningDues({ workplaces }: { workplaces: readonly Workplace[] }
           </FormField>
           <FormField label="סכום (₪)" error={tried ? errors.amount : undefined}>
             <TextField numeric value={form.amount} onChangeText={(t) => setForm({ ...form, amount: t })} placeholder="0" invalid={tried && !!errors.amount} />
+          </FormField>
+          <FormField
+            label="חודש עבודה"
+            hint="החודש שהסכום משולם עליו — בלוח הבקרה ״לפי חודש עבודה״ הסכום נספר בחודש הזה"
+          >
+            <SelectField<string>
+              value={form.workMonth}
+              title="חודש עבודה"
+              options={workMonthOptions(form.workMonth)}
+              onChange={(workMonth) => setForm({ ...form, workMonth })}
+            />
           </FormField>
           <FormField label="מועד תשלום צפוי">
             <DateField value={form.expected} onChange={(expected) => setForm({ ...form, expected })} />
@@ -200,6 +237,7 @@ export function OpeningDues({ workplaces }: { workplaces: readonly Workplace[] }
           >
             <View style={styles.tileTexts}>
               <Text style={styles.tileTitle}>{w?.name ?? 'מקום עבודה שנמחק'}</Text>
+              <Text style={styles.sub}>עבור {monthName(dueWorkMonth(d))}</Text>
               <Text style={[styles.sub, !d.paidAt && d.expected < today && styles.warn]}>{status}</Text>
               {d.note ? <Text style={styles.sub}>{d.note}</Text> : null}
             </View>

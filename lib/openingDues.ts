@@ -24,6 +24,11 @@ export type OpeningDue = {
   expected: string;
   /** תאריך הקבלה בפועל, אם סומן ("YYYY-MM-DD") */
   paidAt?: string;
+  /**
+   * חודש העבודה שהסכום משולם עליו ("YYYY-MM") — בלוח הבקרה "לפי חודש עבודה" הסכום
+   * נספר בחודש הזה (ולא בחודש המועד). חסר (סכום ישן) — החודש שלפני מועד התשלום (`dueWorkMonth`).
+   */
+  workMonth?: string;
   /** הערה חופשית — למשל "משכורת ספטמבר" */
   note?: string;
   createdAt: number;
@@ -32,6 +37,26 @@ export type OpeningDue = {
 export type OpeningDueDraft = Omit<OpeningDue, 'id' | 'createdAt'>;
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** החודש שלפני ("YYYY-MM"). */
+export function prevMonthKey(key: string): string {
+  const [y, m] = key.split('-').map(Number);
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+}
+
+/** חודש העבודה של הסכום — מה שהוגדר, ובסכום ישן בלי הגדרה — החודש שלפני מועד התשלום. */
+export function dueWorkMonth(d: Pick<OpeningDue, 'workMonth' | 'expected'>): string {
+  return d.workMonth && MONTH.test(d.workMonth) ? d.workMonth : prevMonthKey(d.expected.slice(0, 7));
+}
+
+/**
+ * החודש ("YYYY-MM") שבו הסכום נספר בלוח הבקרה: "לפי חודש עבודה" — חודש העבודה שלו;
+ * "לפי מועד תשלום" — חודש המועד הצפוי.
+ */
+export function dueMonthKey(d: Pick<OpeningDue, 'workMonth' | 'expected'>, mode: 'work' | 'pay'): string {
+  return mode === 'work' ? dueWorkMonth(d) : d.expected.slice(0, 7);
+}
 
 let value: OpeningDue[] = [];
 const listeners = new Set<() => void>();
@@ -50,7 +75,11 @@ function clean(list: unknown): OpeningDue[] {
         e.amount > 0 &&
         ISO.test(e.expected ?? ''),
     )
-    .map((e) => ({ ...e, paidAt: e.paidAt && ISO.test(e.paidAt) ? e.paidAt : undefined }));
+    .map((e) => ({
+      ...e,
+      paidAt: e.paidAt && ISO.test(e.paidAt) ? e.paidAt : undefined,
+      workMonth: e.workMonth && MONTH.test(e.workMonth) ? e.workMonth : undefined,
+    }));
 }
 
 /** טעינה מהאחסון — מעדכנת גם את המאגר שלוח הבקרה קורא ממנו. */
