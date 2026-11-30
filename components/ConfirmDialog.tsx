@@ -25,6 +25,8 @@ export type ConfirmRequest = {
   /** פעולה הרסנית — כפתור אדום (ברירת מחדל: כן) */
   destructive?: boolean;
   onConfirm: () => void | Promise<void>;
+  /** פעולות חלופיות (כפתורים משניים בין האישור לביטול) — לבחירה בין כמה דרכים */
+  alternatives?: { label: string; onPress: () => void | Promise<void> }[];
 };
 
 export function useConfirm() {
@@ -39,10 +41,10 @@ export function useConfirm() {
           request={request}
           busy={busy}
           onCancel={() => setRequest(null)}
-          onConfirm={async () => {
+          onConfirm={async (run = request.onConfirm) => {
             setBusy(true);
             try {
-              await request.onConfirm();
+              await run();
             } finally {
               setBusy(false);
               setRequest(null);
@@ -65,7 +67,7 @@ function ConfirmDialog({
   request: ConfirmRequest;
   busy: boolean;
   onCancel: () => void;
-  onConfirm: () => void;
+  onConfirm: (run?: () => void | Promise<void>) => void;
 }) {
   const styles = useStyles(makeStyles);
   // הפעולה הראשית למעלה, והביטול מתחתיה — בתחתית הקבועה של הדיאלוג.
@@ -80,9 +82,12 @@ function ConfirmDialog({
           key="ok"
           label={request.confirmLabel ?? 'מחיקה'}
           variant={request.destructive === false ? 'primary' : 'danger'}
-          onPress={onConfirm}
+          onPress={() => onConfirm()}
           loading={busy}
         />,
+        ...(request.alternatives ?? []).map((a) => (
+          <Button key={`alt-${a.label}`} label={a.label} variant="secondary" onPress={() => onConfirm(a.onPress)} disabled={busy} />
+        )),
         <Button key="cancel" label={request.cancelLabel ?? 'ביטול'} variant="secondary" onPress={onCancel} disabled={busy} />,
       ]}
     >

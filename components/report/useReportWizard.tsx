@@ -17,8 +17,11 @@ import { addAccumulatedMinutes, adjustAccumulated, entryOf } from '../../lib/acc
 import { usePayBasis } from '../../lib/payBasis';
 import { addReport, deleteReport, loadReports, makeBreakId, ReportChangedError, updateReport, type ExtraSessionKind, type WorkReport } from '../../lib/reports';
 import { courseReported, canceledOn, coursesOn, loadCourses, sessionTimes, timeRange, type Course } from '../../lib/courses';
-import { currentPayPeriod } from '../../lib/dashboard';
-import { isLocked, loadPayrollStatus, statusKey } from '../../lib/payroll';
+import { currentPayPeriod, shortDate } from '../../lib/dashboard';
+import { expectedPayment, isLocked, loadPayrollStatus, periodTitle, statusKey, updatePayrollStatus } from '../../lib/payroll';
+import { carryTarget, lateChoices, type LateChoice } from '../../lib/lateReport';
+import { dateFromIso } from '../../lib/dates';
+import { useAccess } from '../Access';
 import { isValidISODate, todayISO } from '../../lib/time';
 import { activeWorkplaces, isArchived, loadWorkplaces, workplaceAt, type Workplace } from '../../lib/workplaces';
 import { useTheme } from '../../theme/ThemeContext';
@@ -76,6 +79,7 @@ export function useReportWizard() {
    */
   const userChanged = useRef({ date: false, workplace: false });
   const confirm = useConfirm();
+  const access = useAccess();
   const sessionDialog = useSessionCancel();
   const moveDialog = useSessionMove();
   const colorOf = useWorkplaceColor();
@@ -98,6 +102,8 @@ export function useReportWizard() {
   const [viaCourse, setViaCourse] = useState(false);
   /** תקציר הדיווח האחרון שנשמר — למסך הסיום */
   const [lastSaved, setLastSaved] = useState<{ text: string; toast: string | null } | null>(null);
+  /** "שליחה מחדש" של דוח שנשלח: אחרי השמירה עוברים לדוח (ולא לדף הבית) */
+  const [resendTo, setResendTo] = useState<{ wp: string; start: string; month: string } | null>(null);
   const [touched, setTouched] = useState(false);
   /** 'saved' / 'cancelled' — יציאה מכוונת, בלי אזהרה */
   const [exitReason, setExitReason] = useState<'saved' | 'cancelled' | null>(null);
@@ -303,14 +309,15 @@ export function useReportWizard() {
     if (countdown == null) return;
     if (countdown <= 0) {
       setCountdown(null);
-      if (editId || (backToOrigin && router.canGoBack())) router.back();
+      if (resendTo) router.replace({ pathname: '/payroll-report', params: { wp: resendTo.wp, start: resendTo.start } });
+      else if (editId || (backToOrigin && router.canGoBack())) router.back();
       else if (router.canDismiss()) router.dismissAll();
       else router.replace('/');
       return;
     }
     const t = setTimeout(() => setCountdown((n) => (n == null ? null : n - 1)), 1000);
     return () => clearTimeout(t);
-  }, [countdown, editId, backToOrigin, router]);
+  }, [countdown, editId, backToOrigin, router, resendTo]);
 
 
   function addBreak() {
@@ -354,6 +361,63 @@ export function useReportWizard() {
       { workplaceId, date, start, end, breaks, note, leftoverChoice },
       { workplaces: workplaces ?? [], basis, course: selectedCourse, extraKind },
     );
+    // יום בתקופה שהדוח שלה כבר נשלח לשכר — המשתמש בוחר מה קורה עם הדיווח (docs/late-report-spec.md).
+    if (!editing || editing.date !== draftReport.date || editing.workplaceId !== draftReport.workplaceId) {
+      const asked = await askLate(draftReport, (d) => continueSave(d, carried));
+      if (asked) return;
+    }
+    await continueSave(draftReport, carried);
+  }
+
+  /**
+   * דיווח בתקופה נעולה: דיאלוג בחירה — שליחה מחדש / העברה לדוח הבא / המוסד כבר עודכן.
+   * מחזיר true אם הדיאלוג נפתח (ההמשך דרכו).
+   */
+  async function askLate(
+    draftReport: ReturnType<typeof buildReportDraft>['draft'],
+    proceed: (d: ReturnType<typeof buildReportDraft>['draft']) => Promise<void>,
+  ): Promise<boolean> {
+    const w = workplaces?.find((x) => x.id === draftReport.workplaceId);
+    if (!w) return false;
+    const statuses = await loadPayrollStatus();
+    const period = currentPayPeriod(w.payday, dateFromIso(draftReport.date));
+    const status = statuses[statusKey(w.id, period.start)];
+    if (!isLocked(status)) return false;
+    const today = new Date();
+    const choices = lateChoices(w, period, status, today, access.canEdit);
+    const target = carryTarget(w, period, statuses);
+    const month = periodTitle(period).split(' ')[0];
+    const nextMonth = periodTitle(target).split(' ')[0];
+    const at = Date.now();
+    const label: Record<LateChoice, string> = {
+      resend: `שליחה מחדש של דוח ${month}`,
+      carry: `העברה לדוח ${nextMonth}`,
+      manual: w.manualPayrollForm ? 'כבר הוסף לטופס שהוגש' : 'כבר עדכנתי את המוסד',
+    };
+    const explain: Record<LateChoice, string> = {
+      resend: `• ${label.resend} — הדוח ייפתח, הדיווח ייכלל בו, ותעבור למסך הדוח כדי לשלוח אותו שוב היום. התשלום במועד: ${shortDate(expectedPayment(w, period, status, today))}.`,
+      carry: `• ${label.carry} — הדיווח יופיע בדוח הבא כהשלמה מ${month}, והתשלום עליו יגיע איתו: ${shortDate(expectedPayment(w, target, statuses[statusKey(w.id, target.start)], today))}.`,
+      manual: `• ${label.manual} — הדיווח נשאר בדוח ${month} כפי שהוגש, בלי לבטל אותו, ומסומן "נוסף אחרי השליחה".`,
+    };
+    const run: Record<LateChoice, () => Promise<void>> = {
+      resend: () => proceed({ ...draftReport, lateAdd: { at, how: 'resent' } }),
+      carry: () => proceed({ ...draftReport, lateAdd: { at, how: 'carried', to: target.start } }),
+      manual: () => proceed({ ...draftReport, lateAdd: { at, how: 'manual' } }),
+    };
+    const verb = status?.paidAt ? 'שולם' : w.manualPayrollForm ? 'הוגש' : 'נשלח';
+    const [first, ...rest] = choices;
+    confirm({
+      title: `הדוח של ${month} כבר ${verb}`,
+      message: `${longDate(draftReport.date)} שייך לדוח ${month}, שכבר ${verb} בלי היום הזה. מה לעשות עם הדיווח?\n\n${choices.map((c) => explain[c]).join('\n')}`,
+      confirmLabel: label[first],
+      destructive: false,
+      onConfirm: run[first],
+      alternatives: rest.map((c) => ({ label: label[c], onPress: run[c] })),
+    });
+    return true;
+  }
+
+  async function continueSave(draftReport: ReturnType<typeof buildReportDraft>['draft'], carried: number) {
     if (!editing) {
       // המפגש כבר דווח — דיווח שני על אותו מפגש הוא כמעט תמיד טעות (כפילות שמוסתרת במסך הבית).
       const dup = sameSessionReports({ id: '', ...draftReport }, await loadReports());
@@ -461,6 +525,19 @@ export function useReportWizard() {
       throw e;
     }
     setExisting(saved);
+    // "שליחה מחדש": הדוח שנשלח מבוטל (עם סיבה), והמשתמש עובר למסך הדוח לשלוח אותו שוב.
+    if (draftReport.lateAdd?.how === 'resent' && !editing) {
+      const w = workplaces?.find((x) => x.id === draftReport.workplaceId);
+      if (w) {
+        const p = currentPayPeriod(w.payday, dateFromIso(draftReport.date));
+        const st = (await loadPayrollStatus())[statusKey(w.id, p.start)] ?? {};
+        await updatePayrollStatus(w.id, p.start, {
+          sentAt: undefined,
+          cancellations: [...(st.cancellations ?? []), { at: Date.now(), reason: `תוספת דיווח ${shortDate(draftReport.date)}` }],
+        });
+        setResendTo({ wp: w.id, start: p.start, month: periodTitle(p) });
+      }
+    }
     // דיווח משותף: המפגש של הקורס שהצטרף מסומן כבוטל — "דווח יחד עם <הקורס>".
     if (jointWith) {
       const first = courses.find((c) => c.id === draftReport.courseId)?.name ?? draftReport.note ?? '';
@@ -574,6 +651,7 @@ export function useReportWizard() {
     dirty,
     exitedRef,
     countdown,
+    resendTo,
     setCountdown,
     openOnDate,
     addBreak,

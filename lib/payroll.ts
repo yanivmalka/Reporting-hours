@@ -11,7 +11,7 @@ import { ACADEMIC_HOUR_MINUTES } from './academic';
 import { courseReport, courseSessions, type Course } from './courses';
 import { currentPlan, type PlanIndex } from './sessions';
 import { currentPayPeriod, type PayPeriod } from './dashboard';
-import { netMinutes, totalBreakMinutes, type WorkReport } from './reports';
+import { inPayPeriod, netMinutes, payrollDateOf, totalBreakMinutes, type WorkReport } from './reports';
 import { readJSON, writeJSON } from './storage';
 import { formatShekels, hasTravelCost, travelCostForWorkplace } from './travel';
 import { hebrewDate, hebrewRange } from './hebrewDate';
@@ -131,7 +131,7 @@ export function payrollItems(
   for (const w of workplaces) {
     const mine = reports.filter((r) => r.workplaceId === w.id);
     recentPeriods(w, 6, today).forEach((period, i) => {
-      const n = mine.filter((r) => r.date >= period.start && r.date <= period.end).length;
+      const n = mine.filter((r) => inPayPeriod(r, period)).length;
       if (n === 0 && i > 0) return;
       const status = statuses[statusKey(w.id, period.start)] ?? {};
       const hasStatus = Boolean(status.sentAt || status.paidAt || status.generatedAt);
@@ -300,7 +300,7 @@ export function buildPayrollReport(
 ): PayrollReport {
   basis = basisFor(workplace, basis);
   const mine = reports
-    .filter((r) => r.workplaceId === workplace.id && r.date >= period.start && r.date <= period.end)
+    .filter((r) => r.workplaceId === workplace.id && inPayPeriod(r, period))
     .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
 
   // בשעות אקדמיות — הדקות שהועברו למונה אינן חלק מהדוח (הן ייכנסו כשייפדו).

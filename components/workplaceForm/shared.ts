@@ -36,6 +36,8 @@ export type FormState = {
   colorIndex: number;
   /** תשלום לפי שעה אקדמית (45 דק׳); null — לא נקבע במקום (ההגדרה הכללית) */
   academic: boolean | null;
+  /** הדוח לשכר מוגש בטופס של המוסד (ידני), לא במייל מהאפליקציה */
+  manualPayrollForm: boolean;
 };
 
 export type Errors = Partial<Record<keyof FormState, string>> & { contactErrors?: Record<string, string> };
@@ -124,6 +126,7 @@ export function draftToForm(d: ReturnType<typeof emptyDraft>): FormState {
     taxiNightTime: reminder.kind === 'nightBefore' ? reminder.time : '21:00',
     colorIndex: d.colorIndex ?? 0,
     academic: d.payBasis == null ? null : d.payBasis === 'academic',
+    manualPayrollForm: Boolean(d.manualPayrollForm),
   };
 }
 

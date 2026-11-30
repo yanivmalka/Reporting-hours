@@ -16,7 +16,7 @@ import { readJSON, writeJSON } from '../../lib/storage';
 import { loadCourses, type Course } from '../../lib/courses';
 import { reportPay } from '../../lib/pay';
 import { usePayBasis } from '../../lib/payBasis';
-import { loadReports, type WorkReport } from '../../lib/reports';
+import { inPayPeriod, loadReports, payrollDateOf, type WorkReport } from '../../lib/reports';
 import { travelCostForDay } from '../../lib/travel';
 import { isLocked, loadPayrollStatus, statusKey, type PayrollStatus } from '../../lib/payroll';
 import { activeWorkplaces, isArchived, loadWorkplaces, type Workplace } from '../../lib/workplaces';
@@ -333,7 +333,7 @@ export function useJournal() {
         const w = workplaces.find((x) => x.id === r.workplaceId);
         if (!w) return false;
         const p = periodMode === 'current' ? currentPayPeriod(w.payday) : previousPayPeriod(w.payday);
-        return r.date >= p.start && r.date <= p.end;
+        return inPayPeriod(r, p);
       }
       if (range) return r.date >= range.from && r.date <= range.to;
       return r.date >= `${win.from}-01` && r.date <= monthEnd(win.to);
@@ -561,7 +561,8 @@ export function journalView(core: JournalCore & { reports: WorkReport[] }) {
   const lockOf = (r: WorkReport): string | null => {
     const w = workplaceOf(r.workplaceId);
     if (!w) return null;
-    const [y, m, d] = r.date.split('-').map(Number);
+    // לפי תקופת השיוך — דיווח שהועבר לדוח הבא ננעל עם הדוח ההוא
+    const [y, m, d] = payrollDateOf(r).split('-').map(Number);
     const p = currentPayPeriod(w.payday, new Date(y, m - 1, d));
     return isLocked(statuses[statusKey(w.id, p.start)]) ? p.start : null;
   };

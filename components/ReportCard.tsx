@@ -95,6 +95,11 @@ export function ReportCard({ report, workplaceName, pay, travel, locked, onPress
           ) : travel === null ? (
             <Text style={styles.carried}>נסיעות היום נספרו בדיווח אחר</Text>
           ) : null}
+          {report.lateAdd ? (
+            <Text style={styles.carried}>
+              {report.lateAdd.how === 'carried' ? '↪ הועבר לדוח השכר הבא' : 'נוסף אחרי שליחת הדוח'}
+            </Text>
+          ) : null}
         </View>
         {locked ? (
           <View style={styles.lockChip}>

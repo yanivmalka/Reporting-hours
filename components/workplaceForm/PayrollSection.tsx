@@ -1,4 +1,5 @@
 import { Animated } from 'react-native';
+import { Checkbox } from '../Checkbox';
 import { FormField } from '../FormField';
 import { TextField } from '../TextField';
 import type { WorkplaceFormModel } from './useWorkplaceForm';
@@ -9,6 +10,16 @@ export function PayrollSection({ w }: { w: WorkplaceFormModel }) {
   return (
     <>
           <Animated.View style={[styles.highlight, { backgroundColor: highlightBg }]}>
+          <Checkbox
+            checked={form.manualPayrollForm}
+            onChange={(v) => set('manualPayrollForm', v)}
+            label="הדוח מוגש בטופס של המוסד (מילוי ידני)"
+            hint={
+              form.manualPayrollForm
+                ? 'האפליקציה למעקב: מסמנים "הוגש" בדוח השכר. דיווח שנוסף אחרי ההגשה מסומן כ"נוסף לטופס" או עובר לדוח הבא.'
+                : 'בלי סימון — הדוח נשלח במייל מהאפליקציה'
+            }
+          />
           <FormField
             label="מייל לשכר"
             hint="לכתובת זו נשלח דוח השעות החודשי (מסך דוחות שכר)"

@@ -15,7 +15,7 @@ import { Icon } from '../components/Icon';
 import { Pressable } from '../components/Pressable';
 import { Screen } from '../components/Screen';
 import { useToast } from '../components/Toast';
-import { academicOf, loadReports, type WorkReport } from '../lib/reports';
+import { academicOf, inPayPeriod, loadReports, type WorkReport } from '../lib/reports';
 import { courseReported, courseScheduleLabel, courseStatus, COURSE_STATUS_LABELS, lastSessionDate, reportsOfCourse, type CourseStatus, loadCourses, occurrences, timeRange, type Course } from '../lib/courses';
 import { isoDate, monthName, periodMonthKey, shortDate } from '../lib/dashboard';
 import { hebrewRange } from '../lib/hebrewDate';
@@ -156,7 +156,7 @@ export default function WorkplaceDetailScreen() {
         const sendStep: StepState = f.sentAt ? 'done' : f.status === 'closed' ? 'now' : 'todo';
         const payStep: StepState = f.paidAt ? 'done' : f.status === 'sent' ? 'now' : 'todo';
         const list = reports
-          .filter((r) => r.date >= f.period.start && r.date <= f.period.end)
+          .filter((r) => inPayPeriod(r, f.period))
           .sort((a, b) => b.date.localeCompare(a.date) || b.start.localeCompare(a.start));
         return (
           <View key={key} style={styles.payroll}>
