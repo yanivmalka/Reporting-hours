@@ -4,6 +4,7 @@
  * דיווח בחודש שהדוח שלו כבר נשלח לשכר — נעול; במקום עריכה — שורת 🔒 שמובילה לדוח.
  * מבנה קומפקטי לפי חשיבות (26.11.2026): קורס, מקום ושכר → תאריך → שעות → פרטים משניים.
  */
+import { dateFromIso } from '../lib/dates';
 import { useAccess } from '../components/Access';
 import { useRef, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -22,7 +23,7 @@ import { hebrewDate } from '../lib/hebrewDate';
 import { reportPay } from '../lib/pay';
 import { usePayBasis } from '../lib/payBasis';
 import { isLocked, isPaid, loadPayrollStatus, periodTitle, statusKey } from '../lib/payroll';
-import { academicOf, deleteReport, EXTRA_SESSION_LABELS, loadReports, netMinutes, totalBreakMinutes, type WorkReport } from '../lib/reports';
+import { academicOf, deleteReport, EXTRA_SESSION_LABELS, lateAddLabel, loadReports, netMinutes, payrollDateOf, totalBreakMinutes, type WorkReport } from '../lib/reports';
 import { formatDuration, formatISODate } from '../lib/time';
 import { formatShekels } from '../lib/travel';
 import { loadWorkplaces, type Workplace } from '../lib/workplaces';
@@ -78,8 +79,8 @@ export default function ReportViewScreen() {
       let lockedStart: string | null = null;
       let paid = false;
       if (report && workplace) {
-        const [y, m, d] = report.date.split('-').map(Number);
-        const p = currentPayPeriod(workplace.payday, new Date(y, m - 1, d));
+        // לפי תקופת השיוך — דיווח שהועבר לדוח הבא ננעל עם הדוח ההוא.
+        const p = currentPayPeriod(workplace.payday, dateFromIso(payrollDateOf(report)));
         const status = st[statusKey(workplace.id, p.start)];
         if (isLocked(status)) lockedStart = p.start;
         paid = isPaid(status);
@@ -133,7 +134,7 @@ export default function ReportViewScreen() {
   const pay = workplace ? reportPay(report, workplace, basis) : null;
 
   // מעבר לרשומות הקשורות (מקום עבודה, קורס, דוח שכר) — שורות לחיצות עם ‹.
-  const period = workplace ? currentPayPeriod(workplace.payday, new Date(y, m - 1, d)) : null;
+  const period = workplace ? currentPayPeriod(workplace.payday, dateFromIso(payrollDateOf(report))) : null;
   const openWorkplace = workplace
     ? () => router.push({ pathname: '/workplace', params: { id: workplace.id } })
     : undefined;
@@ -152,6 +153,7 @@ export default function ReportViewScreen() {
   const notes: string[] = [
     ...(report.extraKind ? [`מפגש נוסף · ${EXTRA_SESSION_LABELS[report.extraKind]}`] : []),
     ...(sessionNote?.flag ? [FLAG_LABEL[sessionNote.flag]] : []),
+    ...(report.lateAdd && period ? [lateAddLabel(report.lateAdd, periodTitle(period))] : []),
   ];
   const academic =
     ac == null ? null : ac.leftoverMinutes ? `${ac.wholeHours} ו־${ac.leftoverMinutes} דק׳` : String(ac.wholeHours);

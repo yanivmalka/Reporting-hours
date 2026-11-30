@@ -11,7 +11,7 @@ import { courseReport, courseReported, coursesOn, sessionCancel, timeRange, work
 import { currentPayPeriod, currentPeriods, daysUntil, isoDate } from './dashboard';
 import type { PayBasis } from './payBasis';
 import { isLocked, overduePayments, payrollItems, pendingPayroll, statusKey, type StatusMap } from './payroll';
-import type { WorkReport } from './reports';
+import { inPayPeriod, type WorkReport } from './reports';
 import { currentPlan, NO_CANCEL, type Cancellation, type PlanIndex } from './sessions';
 import { recommendations } from './recommend';
 import { parseTime } from './time';
@@ -463,7 +463,7 @@ export function homeAlerts(input: AlertInput): HomeAlert[] {
     // תקופה שהסתיימה לפני תחילת העבודה עם המערכת — לא רלוונטית.
     if (beforeTracking(p.end)) continue;
     const any =
-      reports.some((r) => r.workplaceId === w.id && r.date >= p.start && r.date <= p.end) ||
+      reports.some((r) => r.workplaceId === w.id && inPayPeriod(r, p)) ||
       courses.some((c) => c.workplaceId === w.id && c.from <= p.end && c.to >= p.start);
     if (!any) continue;
     out.push({

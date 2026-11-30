@@ -17,7 +17,7 @@ import { currentPayPeriod, isoDate } from './dashboard';
 import { dateFromIso } from './dates';
 import { addDays, longDayLabel } from './home';
 import { expectedPayment, isLocked, payrollItems, statusKey, type StatusMap } from './payroll';
-import { netMinutes, type WorkReport } from './reports';
+import { inPayPeriod, netMinutes, type WorkReport } from './reports';
 import { currentPlan, type PlanIndex } from './sessions';
 import { effectiveReminder, FLAG_LABEL, type SessionNote } from './sessionNotes';
 import { formatDuration, formatTime, parseTime } from './time';
@@ -204,7 +204,7 @@ function payrollPush(
     for (const p of [first, second]) {
       if (p.end > horizonEnd || beforeTracking(p.end)) continue;
       if (isLocked(payroll[statusKey(w.id, p.start)])) continue;
-      const inPeriod = reports.filter((r) => r.workplaceId === w.id && r.date >= p.start && r.date <= p.end);
+      const inPeriod = reports.filter((r) => r.workplaceId === w.id && inPayPeriod(r, p));
       const planned = courses.some((c) => c.workplaceId === w.id && c.from <= p.end && c.to >= p.start);
       if (inPeriod.length === 0 && !planned) continue;
       const minutes = inPeriod.reduce((s, r) => s + (netMinutes(r) ?? 0), 0);

@@ -264,6 +264,7 @@ export function useWorkplaceForm() {
       paymentTermsDays: parseNum(form.paymentTermsDays),
       payrollEmail: form.payrollEmail.trim(),
       ccEmails: splitEmails(form.ccEmails),
+      manualPayrollForm: form.manualPayrollForm || undefined,
       taxPercent: parseNum(form.taxPercent) || 0,
       employeeNumber: form.employeeNumber.trim(),
       arrivalMode: form.arrivalMode,
@@ -383,7 +384,9 @@ export function useWorkplaceForm() {
       case 'arrival':
         return [ARRIVAL_MODE_LABELS[form.arrivalMode], form.address.trim() || null].filter(Boolean).join(' · ');
       case 'payroll':
-        return form.payrollEmail.trim() || 'לא הוגדר מייל לשכר';
+        return [form.manualPayrollForm ? 'טופס ידני של המוסד' : null, form.payrollEmail.trim() || (form.manualPayrollForm ? null : 'לא הוגדר מייל לשכר')]
+          .filter(Boolean)
+          .join(' · ');
       case 'manage':
         return 'דוחות שכר קיימים, ארכיון ומחיקה';
     }

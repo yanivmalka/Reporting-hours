@@ -29,7 +29,7 @@ import { ACADEMIC_HOUR_MINUTES } from './academic';
 import { entryOf, loadAccumulated, redeemMinutesFromCounter, type AccumulatedState } from './accumulated';
 import type { PayPeriod } from './dashboard';
 import { isLocked, payrollItems, statusKey, updatePayrollStatus, type StatusMap } from './payroll';
-import { netMinutes, type WorkReport } from './reports';
+import { inPayPeriod, netMinutes, type WorkReport } from './reports';
 import { readJSON, writeJSON } from './storage';
 import type { Workplace } from './workplaces';
 import { KEYS } from './keys';
@@ -103,7 +103,7 @@ export function reportedMinutesIn(
   reports: readonly WorkReport[],
 ): number {
   return reports
-    .filter((r) => r.workplaceId === workplaceId && r.date >= period.start && r.date <= period.end)
+    .filter((r) => r.workplaceId === workplaceId && inPayPeriod(r, period))
     .reduce((s, r) => s + Math.max(0, (netMinutes(r) ?? 0) - (r.carriedMinutes ?? 0)), 0);
 }
 

@@ -30,7 +30,7 @@ import { basisFor, type PayBasis } from './payBasis';
 import { expectedPayment, reportLate, statusKey, type StatusMap } from './payroll';
 import { openingFor, type OpeningInPeriod } from './openingBalance';
 import { dueMonthKey, getOpeningDues, type OpeningDue } from './openingDues';
-import type { WorkReport } from './reports';
+import { inPayPeriod, type WorkReport } from './reports';
 import { travelCostForDay } from './travel';
 import { LAST_DAY, paymentTermsOf, reportDeadlineDay, taxPercentOf, workplaceAt, type Workplace } from './workplaces';
 
@@ -270,7 +270,7 @@ export function periodForecast(
 ): PeriodForecast {
   basis = basisFor(w, basis);
   const todayIso = isoDate(today);
-  const mine = reports.filter((r) => r.workplaceId === w.id && r.date >= period.start && r.date <= period.end);
+  const mine = reports.filter((r) => r.workplaceId === w.id && inPayPeriod(r, period));
   const t = totalsFor([w], mine, basis);
   // נקודת פתיחה שהוזנה ידנית — נספרת כדיווח רגיל: שכר ונסיעות. במקום חודשי — הסכום
   // הקבוע כשאין דיווח אחר בתקופה (כמו דיווח אחד לפחות).

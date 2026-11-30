@@ -20,7 +20,10 @@ import { dateRange, deadlineRelative, shortDate } from '../lib/dashboard';
 import { useGroupLevel } from '../lib/courseGrouping';
 import { GroupLevelPicker } from '../components/GroupLevelPicker';
 import { buildPayrollReport, canceledByReason, expectedPayment, grossAmount, isLocked, netAmount, loadPayrollStatus, OFF_KIND_LABELS, payrollBody, payrollBodyLines, payrollMailto, payrollSubject, periodStartingAt, periodTitle, redeemedShift, statusKey, updatePayrollStatus, type PayrollReport, type PayrollStatus } from '../lib/payroll';
-import { loadReports } from '../lib/reports';
+import { lateAddLabel, loadReports } from '../lib/reports';
+import { unreportedInPeriod } from '../lib/lateReport';
+import { currentPlan } from '../lib/sessions';
+import { useConfirm } from '../components/ConfirmDialog';
 import { formatShekels, hasTravelCost } from '../lib/travel';
 import { formatISODate } from '../lib/time';
 import { hebrewDate } from '../lib/hebrewDate';
@@ -100,6 +103,7 @@ function PayrollReportScreen() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [payOpen, setPayOpen] = useState(false);
+  const confirm = useConfirm();
 
   useScreenData(
     () => Promise.all([
@@ -247,6 +251,26 @@ function PayrollReportScreen() {
   const termsNow = workplaceAt(workplace, period.end);
   const tax = taxPercentOf(termsNow);
   const expected = expectedPayment(workplace, period, status);
+  /** הדוח מוגש בטופס של המוסד (ידני) — "הוגש" במקום "נשלח" */
+  const manual = Boolean(workplace.manualPayrollForm);
+  const sentWord = manual ? 'הוגש' : 'נשלח';
+  /** מפגשים בתקופה שעוד לא דווחו — דוח שיישלח עכשיו לא יכלול אותם (docs/late-report-spec.md) */
+  const unreported = !locked && data ? unreportedInPeriod(workplace, data.courses, period, data.reports, currentPlan()) : [];
+  /** דיווחים בדוח שנוספו אחרי השליחה, או שהועברו אליו מתקופה קודמת */
+  const lateReports = (data?.reports ?? []).filter(
+    (r) => r.workplaceId === workplace.id && r.lateAdd && report.groups.some((g) => g.sessions.some((x) => x.reportId === r.id)),
+  );
+  /** לפני שליחה / סימון: אם יש מפגשים שלא דווחו — אישור */
+  function guardSend(action: () => void | Promise<void>) {
+    if (unreported.length === 0) return action();
+    confirm({
+      title: `${unreported.length === 1 ? 'מפגש אחד' : `${unreported.length} מפגשים`} בתקופה עוד לא ${unreported.length === 1 ? 'דווח' : 'דווחו'}`,
+      message: `${unreported.map((d) => shortDate(d)).join(', ')} — הדוח ${manual ? 'שיוגש' : 'שיישלח'} עכשיו לא יכלול ${unreported.length === 1 ? 'אותו' : 'אותם'}. דיווח מאוחר יותר יציע להעביר אותו לדוח הבא או לסמן שעודכן במוסד.`,
+      confirmLabel: manual ? 'סימון כהוגש בכל זאת' : 'להמשיך בכל זאת',
+      destructive: false,
+      onConfirm: action,
+    });
+  }
   const rateText =
     report.paymentType === 'monthly'
       ? `משכורת חודשית ${report.rates.map((r) => formatShekels(r)).join(' / ')}`
@@ -277,7 +301,7 @@ function PayrollReportScreen() {
           ]}
         >
           {status.sentAt
-            ? <>✓ נשלח ב־<DateText iso={new Date(status.sentAt).toISOString().slice(0, 10)} /></>
+            ? <>✓ {sentWord} ב־<DateText iso={new Date(status.sentAt).toISOString().slice(0, 10)} /></>
             : status.generatedAt
               ? 'נוצר מייל — טרם סומן כנשלח'
               : closed
@@ -287,6 +311,36 @@ function PayrollReportScreen() {
                   : `יום אחרון לדיווח: ${shortDate(period.end)} · ${deadline.text}`}
         </Text>
       </View>
+
+      {unreported.length > 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.warn}>
+            {`⚠ ${unreported.length === 1 ? 'מפגש אחד' : `${unreported.length} מפגשים`} בתקופה עוד לא ${unreported.length === 1 ? 'דווח' : 'דווחו'}: ${unreported.map((d) => shortDate(d)).join(', ')}`}
+          </Text>
+          <Text style={styles.cc}>{`כדאי לדווח לפני ש${manual ? 'מגישים' : 'שולחים'} — דוח ${manual ? 'שיוגש' : 'שיישלח'} עכשיו לא יכלול ${unreported.length === 1 ? 'אותו' : 'אותם'}.`}</Text>
+        </View>
+      ) : null}
+
+      {lateReports.length > 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.label}>דיווחים מאוחרים בדוח</Text>
+          {lateReports.map((r) => (
+            <Pressable
+              key={r.id}
+              onPress={() => router.push({ pathname: '/report-view', params: { id: r.id } })}
+              accessibilityRole="link"
+              style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 4 }, pressed && { opacity: 0.6 }]}
+            >
+              <Text style={[styles.cc, { flex: 1 }]}>
+                {`${shortDate(r.date)}${r.note ? ` · ${r.note}` : ''} — ${
+                  r.lateAdd?.how === 'carried' ? `השלמה מתקופה קודמת` : lateAddLabel(r.lateAdd!, periodTitle(period))
+                }`}
+              </Text>
+              <EnterChevron size={16} />
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
 
       <View style={styles.card}>
         <Text style={styles.label}>נמען</Text>
@@ -588,15 +642,21 @@ function PayrollReportScreen() {
         </View>
       ) : null}
 
-      <Button label="יצירת מייל לשליחה" onPress={createEmail} disabled={empty} />
+      <Button label="יצירת מייל לשליחה" variant={manual ? 'secondary' : 'primary'} onPress={() => guardSend(createEmail)} disabled={empty} />
       <Button label="שיתוף / העתקה" variant="secondary" onPress={share} disabled={empty} />
       {status.paidAt ? (
         <Text style={styles.paidLock}>הדוח שולם ולכן נעול לצמיתות — אי אפשר לבטל את השליחה או לערוך את הדיווחים.</Text>
       ) : status.sentAt ? (
-        <Button label="ביטול הדוח שנשלח (לתיקון)" variant="danger" onPress={() => setCancelOpen(true)} />
+        <Button label={`ביטול הדוח ש${sentWord} (לתיקון)`} variant="danger" onPress={() => setCancelOpen(true)} />
       ) : (
-        <Button label="סימון כנשלח" variant="secondary" onPress={() => setSent(true)} disabled={empty} />
+        <Button
+          label={manual ? 'סימון כהוגש' : 'סימון כנשלח'}
+          variant={manual ? 'primary' : 'secondary'}
+          onPress={() => guardSend(() => setSent(true))}
+          disabled={empty}
+        />
       )}
+      {confirm.dialog}
 
       <DetailEditor
         visible={editorOpen}

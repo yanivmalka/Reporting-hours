@@ -70,7 +70,37 @@ export type WorkReport = {
    * חסר — הבעלים עצמם.
    */
   by?: { name: string; email: string };
+  /**
+   * דיווח שנוסף לתקופה שהדוח שלה כבר נשלח (docs/late-report-spec.md):
+   * `manual` — המוסד עודכן בנפרד / נוסף לטופס הידני, והדיווח נשאר בתקופה שלו;
+   * `resent` — הדוח בוטל ונשלח מחדש עם הדיווח;
+   * `carried` — הדיווח עבר לדוח הבא: `to` הוא תאריך תחילת התקופה שאליה שויך.
+   */
+  lateAdd?: LateAdd;
 };
+
+export type LateAdd = { at: number; how: 'manual' | 'resent' | 'carried'; to?: string };
+
+/** התאריך שלפיו הדיווח משויך לתקופת שכר — תאריך העבודה, או תחילת התקופה שאליה הועבר. */
+export function payrollDateOf(r: Pick<WorkReport, 'date' | 'lateAdd'>): string {
+  return r.lateAdd?.how === 'carried' && r.lateAdd.to ? r.lateAdd.to : r.date;
+}
+
+/**
+ * תווית קצרה לדיווח מאוחר: "הועבר לדוח דצמבר" / "נוסף ידנית לדוח שהוגש" / "נשלח מחדש בדוח".
+ * `periodName` — שם החודש של תקופת השיוך (periodTitle).
+ */
+export function lateAddLabel(l: LateAdd, periodName: string): string {
+  if (l.how === 'carried') return `הועבר לדוח ${periodName}`;
+  if (l.how === 'resent') return `נוסף אחרי השליחה · הדוח נשלח מחדש`;
+  return `נוסף אחרי השליחה · עודכן במוסד ידנית`;
+}
+
+/** האם הדיווח שייך לתקופת השכר (לפי {@link payrollDateOf}). */
+export function inPayPeriod(r: Pick<WorkReport, 'date' | 'lateAdd'>, p: { start: string; end: string }): boolean {
+  const d = payrollDateOf(r);
+  return d >= p.start && d <= p.end;
+}
 
 /** נתוני טופס לפני שמירה — בלי שדות שנוצרים אוטומטית. */
 export type WorkReportDraft = Omit<WorkReport, 'id' | 'createdAt' | 'updatedAt' | 'demo' | 'by'>;
