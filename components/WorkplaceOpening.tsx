@@ -10,10 +10,10 @@ import { Pressable } from './Pressable';
 import { FoldSection } from './FoldSection';
 import { EnterChevron } from './Chevrons';
 import { useOpenings } from '../lib/openingBalance';
-import { useOpeningDues } from '../lib/openingDues';
+import { dueWorkMonth, useOpeningDues } from '../lib/openingDues';
 import type { Course } from '../lib/courses';
 import type { Workplace } from '../lib/workplaces';
-import { shortDate } from '../lib/dashboard';
+import { monthName, shortDate } from '../lib/dashboard';
 import { money } from '../lib/travel';
 import { todayISO } from '../lib/time';
 import { useThemedStyles } from '../theme/useThemedStyles';
@@ -71,7 +71,7 @@ export function WorkplaceOpening({ w, courses }: { w: Workplace; courses: readon
           const late = !d.paidAt && d.expected < today;
           return row(
             d.id,
-            `סכום מלפני נקודת הפתיחה${d.note ? ` · ${d.note}` : ''}`,
+            `סכום מלפני נקודת הפתיחה · עבור ${monthName(dueWorkMonth(d))}${d.note ? ` · ${d.note}` : ''}`,
             d.paidAt
               ? `התקבל ${shortDate(d.paidAt)}`
               : late

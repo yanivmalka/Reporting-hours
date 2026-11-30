@@ -28,7 +28,7 @@ import { hebrewMonthNames, hebrewYearSpan } from '../lib/hebrewDate';
 import { loadPayrollStatus, type StatusMap } from '../lib/payroll';
 import { basisFor, usePayBasis } from '../lib/payBasis';
 import { loadOpenings, openingLabel } from '../lib/openingBalance';
-import { loadOpeningDues, useOpeningDues } from '../lib/openingDues';
+import { dueMonthKey, loadOpeningDues, useOpeningDues } from '../lib/openingDues';
 import { todayISO } from '../lib/time';
 import { loadReports, type WorkReport } from '../lib/reports';
 import { formatShekels, money } from '../lib/travel';
@@ -46,6 +46,12 @@ import { useAccess } from '../components/Access';
 type PeriodChoice = 'current' | 'previous';
 
 const TREND_MONTHS = 6;
+
+/**
+ * הלשונית "סיכום וניתוח" מוסתרת לעת עתה (בקשת המשתמש 30.11.2026 — אין בה צורך בשלב הזה).
+ * הקוד נשאר; להחזרה — true. פתוח לטיפול: WISHLIST › שאלות פתוחות.
+ */
+const ANALYSIS_PAGE = false;
 
 const MONTHS_LONG = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
 
@@ -104,6 +110,10 @@ function DashboardScreen() {
   /** עמוד בלוח הבקרה: 0 — צפי ותשלומים · 1 — סיכום וניתוח (התקופה לפי שכר, פילוחים ומגמות) */
   const [page, setPage] = useState<0 | 1>(0);
   const scrollRef = useRef<ScrollView>(null);
+  /** מיקום בורר "חודש עבודה / מועד תשלום" בתוכן — מעבר לו הבורר מוצמד בראש המסך */
+  const modeTop = useRef<number | null>(null);
+  const pageTop = useRef(0);
+  const [modePinned, setModePinned] = useState(false);
   const [pageDir, setPageDir] = useState<1 | -1>(1);
   const pageFlash = useFlash(page, pageDir);
   const listFlash = useFlash(`${res}|${anchor.year}-${anchor.month0}|${selMonth}`, navDir);
@@ -196,9 +206,12 @@ function DashboardScreen() {
             data.statuses,
             basis,
             mode,
+            undefined,
+            undefined,
+            openingDues,
           ), amountMode)
         : null,
-    [data, basis, res, anchor, mode, amountMode],
+    [data, basis, res, anchor, mode, amountMode, openingDues],
   );
 
   // מועדי תשלום — רק של התקופה שבתצוגה (חודש / סמסטר / שנה, או החודש שנבחר בגרף), לפי אותו
@@ -215,13 +228,16 @@ function DashboardScreen() {
     // לפי חודש עבודה התשלום מגיע אחרי סוף התקופה ("שוטף +") — מחפשים עד 4 חודשים קדימה.
     const searchTo = mode === 'pay' ? viewTo : isoDate(new Date(last.year, last.month0 + 5, 0));
     const list = paymentSchedule(data.workplaces, data.reports, data.courses, data.statuses, basis, viewFrom, searchTo)
-      .filter((p) => keys.has(mode === 'pay' ? p.expected.slice(0, 7) : periodMonthKey(p.period)));
+      // סכום מלפני נקודת הפתיחה — "לפי חודש עבודה" בחודש העבודה שהוגדר לו (`dueMonthKey`).
+      .filter((p) =>
+        keys.has(p.due ? dueMonthKey(p.due, mode) : mode === 'pay' ? p.expected.slice(0, 7) : periodMonthKey(p.period)),
+      );
     // הציר — מתחילת התקופה ועד סוף החודש של התשלום האחרון.
     const maxExpected = list.reduce((m, p) => (p.expected > m ? p.expected : m), viewTo);
     const [my, mm] = maxExpected.split('-').map(Number);
     const to = maxExpected > viewTo ? isoDate(new Date(my, mm, 0)) : viewTo;
     return { from: viewFrom, to, list };
-  }, [data, basis, selMonth, res, anchor, mode]);
+  }, [data, basis, selMonth, res, anchor, mode, openingDues]);
 
   if (!data || !view) {
     return <LoadingScreen />;
@@ -454,16 +470,17 @@ function DashboardScreen() {
     for (const p of row.periods) {
       if (p.opening) out.push({ parts: [openingLabel(p.opening, basisFor(row.workplace, basis))], tone: 'muted' });
     }
-    // סכומים לתשלום מלפני נקודת הפתיחה (lib/openingDues.ts) שמועדם הצפוי בחודשים שבתצוגה —
-    // לצד נקודת הפתיחה. הם כלולים גם ב"דווח" ובצפי התשלום של התקופה (`forecastYear`).
+    // סכומים לתשלום מלפני נקודת הפתיחה (lib/openingDues.ts) ששייכים לחודשים שבתצוגה — "לפי חודש
+    // עבודה" לפי חודש העבודה שלהם, "לפי מועד תשלום" לפי המועד (`dueMonthKey`), כמו בגרף.
     const todayIso = todayISO();
     const viewKeys = new Set(inView.map((m) => m.key));
     for (const d of openingDues) {
-      if (d.workplaceId !== row.workplace.id || !viewKeys.has(d.expected.slice(0, 7))) continue;
+      if (d.workplaceId !== row.workplace.id || !viewKeys.has(dueMonthKey(d, mode))) continue;
       const late = !d.paidAt && d.expected < todayIso;
       out.push({
         parts: [
           `סכום מלפני נקודת הפתיחה${d.note ? ` (${d.note})` : ''}: ${money(d.amount)}`,
+          ...(mode === 'pay' ? [`עבור ${monthName(dueMonthKey(d, 'work'))}`] : []),
           d.paidAt
             ? `התקבל ${shortDate(d.paidAt)}`
             : late
@@ -486,8 +503,39 @@ function DashboardScreen() {
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
 
+  /** בורר "לפי חודש עבודה / לפי מועד תשלום" — בזרימה, ומוצמד בראש המסך כשנגלל מעליו. */
+  const modeChips = (
+    <View style={styles.modeRow}>
+      {(
+        [
+          ['work', 'לפי חודש עבודה'],
+          ['pay', 'לפי מועד תשלום'],
+        ] as [ForecastMode, string][]
+      ).map(([value, label]) => (
+        <Pressable
+          key={value}
+          onPress={() => setMode(value)}
+          accessibilityRole="button"
+          accessibilityState={{ selected: mode === value }}
+          style={[styles.modeChip, mode === value && styles.modeChipOn]}
+        >
+          <Text style={[styles.modeText, mode === value && styles.modeTextOn]}>{label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+
   return (
-    <Screen scrollRef={scrollRef}>
+    <Screen
+      scrollRef={scrollRef}
+      overlay={modePinned && page === 0 ? <View style={styles.modePinned}>{modeChips}</View> : undefined}
+      onScroll={(e) => {
+        // מוצמד מהרגע שהבורר מתחיל להיעלם מתחת לראש המסך (מיקומו = מיקום העמוד + מיקומו בעמוד).
+        const pin = modeTop.current != null && e.nativeEvent.contentOffset.y > pageTop.current + modeTop.current;
+        if (pin !== modePinned) setModePinned(pin);
+      }}
+    >
+      {ANALYSIS_PAGE ? (
       <View style={styles.pager} accessibilityRole="tablist">
         {(['צפי ותשלומים', 'סיכום וניתוח'] as const).map((label, i) => (
           <Pressable
@@ -501,27 +549,16 @@ function DashboardScreen() {
           </Pressable>
         ))}
       </View>
+      ) : null}
 
-      <Animated.View style={[styles.page, pageFlash]}>
+      <Animated.View style={[styles.page, pageFlash]} onLayout={(e) => (pageTop.current = e.nativeEvent.layout.y)}>
       {page === 0 ? (
         <>
-      <View style={styles.modeRow}>
-        {(
-          [
-            ['work', 'לפי חודש עבודה'],
-            ['pay', 'לפי מועד תשלום'],
-          ] as [ForecastMode, string][]
-        ).map(([value, label]) => (
-          <Pressable
-            key={value}
-            onPress={() => setMode(value)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: mode === value }}
-            style={[styles.modeChip, mode === value && styles.modeChipOn]}
-          >
-            <Text style={[styles.modeText, mode === value && styles.modeTextOn]}>{label}</Text>
-          </Pressable>
-        ))}
+      <View
+        onLayout={(e) => (modeTop.current = e.nativeEvent.layout.y)}
+        style={modePinned ? styles.modeHidden : undefined}
+      >
+        {modeChips}
       </View>
 
       {forecast ? (
@@ -631,7 +668,7 @@ function DashboardScreen() {
       ) : null}
       {payments ? <PaymentLedger payments={payments.list} today={todayISO()} /> : null}
 
-      <Button label="סיכום וניתוח ←" variant="secondary" onPress={() => goPage(1)} />
+      {ANALYSIS_PAGE ? <Button label="סיכום וניתוח ←" variant="secondary" onPress={() => goPage(1)} /> : null}
         </>
       ) : (
         <>
@@ -742,7 +779,17 @@ function DashboardScreen() {
 
 const makeStyles = (colors: AppColors) =>
   StyleSheet.create({
-    modeRow: { flexDirection: 'row', gap: spacing.sm },
+    modeRow: { flexDirection: 'row', justifyContent: 'center', gap: spacing.sm },
+    // הבורר בזרימה כשהעותק המוצמד מוצג — שקוף ושומר מקום, כדי שהתוכן לא יקפוץ.
+    modeHidden: { opacity: 0 },
+    modePinned: {
+      paddingVertical: spacing.sm,
+      paddingHorizontal: spacing.lg,
+      backgroundColor: colors.background,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+      ...cardShadow,
+    },
     modeChip: {
       minHeight: 36,
       paddingHorizontal: 14,

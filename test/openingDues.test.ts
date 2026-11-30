@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { duePayments, forecastYear, paymentKey, paymentSchedule } from '../lib/forecast';
-import { addOpeningDue, deleteOpeningDue, loadOpeningDues, saveOpeningDues, updateOpeningDue } from '../lib/openingDues';
+import { addOpeningDue, deleteOpeningDue, dueMonthKey, dueWorkMonth, loadOpeningDues, saveOpeningDues, updateOpeningDue } from '../lib/openingDues';
 import type { Workplace } from '../lib/workplaces';
 
 const day = (iso: string) => {
@@ -70,22 +70,38 @@ describe('סכומים לתשלום מלפני נקודת הפתיחה', () => {
     expect(list).toEqual([]);
   });
 
-  it('נכללים בצפי ובדווח של חודש המועד הצפוי בלבד — לא בחודש שאחריו', () => {
+  it('לפי מועד תשלום — בחודש המועד הצפוי בלבד, לא בחודש שאחריו', () => {
     const dues = [
-      { id: 'a', workplaceId: 'w1', amount: 17500, expected: '2026-11-30', createdAt: 1 },
-      { id: 'b', workplaceId: 'w1', amount: 4500, expected: '2026-11-30', createdAt: 1 },
+      { id: 'a', workplaceId: 'w1', amount: 17500, expected: '2026-11-30', workMonth: '2026-10', createdAt: 1 },
+      { id: 'b', workplaceId: 'w1', amount: 4500, expected: '2026-11-30', workMonth: '2026-09', createdAt: 1 },
       { id: 'c', workplaceId: 'gone', amount: 999, expected: '2026-11-30', createdAt: 1 },
     ];
-    for (const mode of ['pay', 'work'] as const) {
-      const y = forecastYear([wp], [], [], {}, 'academic', 2026, mode, day('2026-11-29'), undefined, dues);
-      const nov = y[10];
-      const dec = y[11];
-      expect(nov.reported).toBe(22000);
-      expect(nov.planned).toBe(22000);
-      expect(nov.forecast).toBe(22000);
-      expect(nov.gross.forecast).toBe(22000);
-      expect(nov.byWorkplace.w1.reported).toBe(22000);
-      expect(dec.reported).toBe(0);
-    }
+    const y = forecastYear([wp], [], [], {}, 'academic', 2026, 'pay', day('2026-11-29'), undefined, dues);
+    expect(y[10].reported).toBe(22000);
+    expect(y[10].planned).toBe(22000);
+    expect(y[10].forecast).toBe(22000);
+    expect(y[10].gross.forecast).toBe(22000);
+    expect(y[10].byWorkplace.w1.reported).toBe(22000);
+    expect(y[11].reported).toBe(0);
+  });
+
+  it('לפי חודש עבודה — בחודש העבודה שהוגדר, לא בחודש המועד', () => {
+    const dues = [
+      { id: 'a', workplaceId: 'w1', amount: 17500, expected: '2026-11-30', workMonth: '2026-10', createdAt: 1 },
+      { id: 'b', workplaceId: 'w1', amount: 4500, expected: '2026-11-30', workMonth: '2026-09', createdAt: 1 },
+    ];
+    const y = forecastYear([wp], [], [], {}, 'academic', 2026, 'work', day('2026-11-29'), undefined, dues);
+    expect(y[10].reported).toBe(0);
+    expect(y[9].reported).toBe(17500);
+    expect(y[8].reported).toBe(4500);
+  });
+
+  it('סכום ישן בלי חודש עבודה — החודש שלפני המועד; חודש לא תקין נזרק', async () => {
+    expect(dueWorkMonth({ expected: '2026-11-30' })).toBe('2026-10');
+    expect(dueWorkMonth({ expected: '2027-01-05' })).toBe('2026-12');
+    expect(dueMonthKey({ expected: '2026-11-30', workMonth: '2026-08' }, 'work')).toBe('2026-08');
+    expect(dueMonthKey({ expected: '2026-11-30', workMonth: '2026-08' }, 'pay')).toBe('2026-11');
+    await saveOpeningDues([{ id: 'z', workplaceId: 'w1', amount: 50, expected: '2026-12-10', workMonth: '2026-13', createdAt: 1 }]);
+    expect((await loadOpeningDues())[0].workMonth).toBeUndefined();
   });
 });

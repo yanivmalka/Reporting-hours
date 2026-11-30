@@ -29,7 +29,7 @@ import { currentPayPeriod, expectedPaymentDate, isoDate, periodMonthKey, totalsF
 import { basisFor, type PayBasis } from './payBasis';
 import { expectedPayment, reportLate, statusKey, type StatusMap } from './payroll';
 import { openingFor, type OpeningInPeriod } from './openingBalance';
-import { getOpeningDues, type OpeningDue } from './openingDues';
+import { dueMonthKey, getOpeningDues, type OpeningDue } from './openingDues';
 import type { WorkReport } from './reports';
 import { travelCostForDay } from './travel';
 import { LAST_DAY, paymentTermsOf, reportDeadlineDay, taxPercentOf, workplaceAt, type Workplace } from './workplaces';
@@ -376,12 +376,14 @@ export function forecastYear(
       cell.periods.push(f);
     }
   }
-  // סכומים לתשלום מלפני נקודת הפתיחה (lib/openingDues.ts) — בחודש המועד הצפוי שלהם, בשני המצבים
-  // (אין להם חודש עבודה). נספרים כדווח וכפוטנציאל באותו סכום, כך שאחוז המימוש לא מתעוות; בלי מס.
+  // סכומים לתשלום מלפני נקודת הפתיחה (lib/openingDues.ts) — "לפי חודש עבודה" בחודש העבודה שלהם,
+  // "לפי מועד תשלום" בחודש המועד הצפוי (`dueMonthKey`). נספרים כדווח וכפוטנציאל באותו סכום, כך
+  // שאחוז המימוש לא מתעוות; בלי מס.
   for (const d of dues) {
-    const cell = months[index.get(monthKey(d.expected)) ?? -1]?.byWorkplace[d.workplaceId];
-    if (!cell) continue;
-    const m = months[index.get(monthKey(d.expected)) as number];
+    const i = index.get(dueMonthKey(d, mode));
+    const cell = i == null ? undefined : months[i].byWorkplace[d.workplaceId];
+    if (!cell || i == null) continue;
+    const m = months[i];
     for (const t of [cell, m]) {
       t.reported += d.amount;
       t.planned += d.amount;
@@ -494,12 +496,13 @@ export function forecastMonths(
   mode: ForecastMode,
   today: Date = new Date(),
   plan: PlanIndex = currentPlan(),
+  dues: readonly OpeningDue[] = getOpeningDues(),
 ): ForecastMonth[] {
   const years = new Map<number, ForecastMonth[]>();
   return refs.map((r) => {
     let y = years.get(r.year);
     if (!y) {
-      y = forecastYear(workplaces, reports, courses, statuses, basis, r.year, mode, today, plan);
+      y = forecastYear(workplaces, reports, courses, statuses, basis, r.year, mode, today, plan, dues);
       years.set(r.year, y);
     }
     return y[r.month0];
