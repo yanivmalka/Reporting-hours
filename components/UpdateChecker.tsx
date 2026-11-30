@@ -57,6 +57,11 @@ type UpdateContextValue = {
   hidden: boolean;
   /** פתיחה מחדש של החלון במצב הנוכחי */
   show: () => void;
+  /**
+   * בדיקה שקטה ברקע (בפתיחת תפריט ☰): לכל היותר פעם בשתי דקות, בלי להקפיץ חלון —
+   * גרסה חדשה מוצגת כשורת עדכון בתפריט ובפס שבמסך הבית.
+   */
+  checkQuiet: () => void;
 };
 
 const UpdateContext = createContext<UpdateContextValue>({
@@ -64,10 +69,18 @@ const UpdateContext = createContext<UpdateContextValue>({
   phase: { kind: 'idle' },
   hidden: true,
   show: () => {},
+  checkQuiet: () => {},
 });
+
+/** מתוך התפריט — מצב העדכון ובדיקה שקטה. */
+export function useUpdate(): UpdateContextValue {
+  return useContext(UpdateContext);
+}
 
 /** בדיקה חוזרת בחזרה לאפליקציה — לכל היותר פעם בחצי שעה. */
 const RECHECK_MS = 30 * 60 * 1000;
+/** בדיקה שקטה מהתפריט — לכל היותר פעם בשתי דקות. */
+const QUIET_RECHECK_MS = 2 * 60 * 1000;
 
 export function UpdateProvider({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
@@ -85,6 +98,8 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     );
   }, []);
   const show = useCallback(() => setHidden(false), []);
+  const quietRef = useRef<() => void>(() => {});
+  const checkQuiet = useCallback(() => quietRef.current(), []);
 
   /** הורדה — משותפת לחלון ולמעקב אחרי הורדה שהתחילה בהפעלה קודמת. */
   const startDownload = useCallback(async (info: UpdateInfo) => {
@@ -111,9 +126,11 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     let active = true;
     let last = 0;
     let shownBuild = 0;
-    const run = async () => {
-      if (Date.now() - last < RECHECK_MS) return;
+    let checking = false;
+    const run = async (quiet = false) => {
+      if (checking || Date.now() - last < (quiet ? QUIET_RECHECK_MS : RECHECK_MS)) return;
       last = Date.now();
+      checking = true;
       try {
         const info = await checkForUpdate();
         if (!active || !info.available) return;
@@ -125,7 +142,10 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
           void startDownload(info);
           return;
         }
-        if (shownBuild === info.latestBuild) {
+        if (shownBuild === info.latestBuild || quiet) {
+          // בבדיקה שקטה (מהתפריט) לא מקפיצים חלון מעל התפריט — הגרסה מוצגת כשורה בתפריט ובפס בבית.
+          if (quiet && shownBuild !== info.latestBuild) setHidden(true);
+          shownBuild = info.latestBuild;
           setPhase((cur) => (cur.kind === 'idle' ? { kind: 'available', info } : cur));
           return;
         }
@@ -133,19 +153,23 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
         offer(info);
       } catch {
         last = 0; // אין רשת — ננסה שוב בחזרה הבאה
+      } finally {
+        checking = false;
       }
     };
+    quietRef.current = () => void run(true);
     void run();
     const sub = AppState.addEventListener('change', (st) => {
       if (st === 'active') void run();
     });
     return () => {
       active = false;
+      quietRef.current = () => {};
       sub.remove();
     };
   }, [offer, startDownload]);
 
-  const value = useMemo(() => ({ offer, phase, hidden, show }), [offer, phase, hidden, show]);
+  const value = useMemo(() => ({ offer, phase, hidden, show, checkQuiet }), [offer, phase, hidden, show, checkQuiet]);
 
   return (
     <UpdateContext.Provider value={value}>
@@ -198,6 +222,43 @@ export function UpdateBanner() {
           <View style={[styles.fill, { width: `${percent}%` }]} />
         </View>
       ) : null}
+    </Pressable>
+  );
+}
+
+/**
+ * שורת עדכון בתפריט ☰ — כשנמצאה גרסה חדשה (גם בבדיקה השקטה שבפתיחת התפריט), בזמן הורדה
+ * ואחריה. לחיצה פותחת את חלון העדכון (`onPress` — לסגירת המגירה קודם).
+ */
+export function UpdateMenuRow({ onPress }: { onPress?: () => void }) {
+  const styles = useStyles(makeStyles);
+  const { phase, show } = useContext(UpdateContext);
+  if (!updatesSupported || phase.kind === 'idle') return null;
+  const percent = phase.kind === 'downloading' ? Math.round(phase.progress * 100) : 0;
+  const text =
+    phase.kind === 'downloading'
+      ? `מוריד עדכון… ${percent}%`
+      : phase.kind === 'ready'
+        ? `גרסה ${phase.info.latestVersion} מוכנה להתקנה`
+        : phase.kind === 'error'
+          ? 'הורדת העדכון נכשלה · ניסיון חוזר'
+          : `עדכון זמין · גרסה ${phase.info.latestVersion}`;
+  return (
+    <Pressable
+      onPress={() => {
+        onPress?.();
+        show();
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={text}
+      style={[styles.banner, styles.menuRow]}
+    >
+      <View style={styles.bannerRow}>
+        <Icon name="download-outline" size={20} color={styles.bannerText.color} />
+        <Text style={styles.bannerText} numberOfLines={1}>
+          {text}
+        </Text>
+      </View>
     </Pressable>
   );
 }
@@ -409,6 +470,7 @@ const makeStyles = (c: ColorScheme, layout: StyleLayout) =>
     bannerRow: { flexDirection: layout.rowStart, alignItems: 'center', gap: spacing.sm, minHeight: 36 },
     bannerText: { flex: 1, fontSize: 14, fontWeight: '700', color: c.brandDark, textAlign: layout.textStart },
     bannerAction: { minWidth: 88 },
+    menuRow: { marginHorizontal: spacing.md, marginTop: spacing.sm },
     backdrop: {
       flex: 1,
       backgroundColor: 'rgba(0,0,0,0.45)',

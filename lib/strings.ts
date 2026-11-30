@@ -13,6 +13,13 @@ const he = {
   splash: {
     name: 'שיעור',
     tagline: 'כל שיעור נספר. כל שקל מגיע.',
+    loading: 'טוען את הנתונים…',
+    importing: 'מייבא דיווחים וקורסים…',
+    syncing: 'מסנכרן עם השרת…',
+    synced: 'הנתונים מסונכרנים',
+    local: 'הנתונים שמורים במכשיר',
+    verifying: 'מוודא שהכול מעודכן…',
+    ready: 'מוכן',
   },
   common: {
     back: 'חזרה',
@@ -190,6 +197,13 @@ const en: StringTree = {
   splash: {
     name: 'Shiur',
     tagline: 'Every lesson counted. Every shekel paid.',
+    loading: 'Loading your data…',
+    importing: 'Importing reports and courses…',
+    syncing: 'Syncing with the server…',
+    synced: 'Your data is synced',
+    local: 'Your data is stored on this device',
+    verifying: 'Making sure everything is up to date…',
+    ready: 'Ready',
   },
   common: {
     back: 'Back',

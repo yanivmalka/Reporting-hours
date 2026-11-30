@@ -39,6 +39,7 @@ import { useAccess, type Access } from './Access';
 import { useHydrated } from '../lib/useHydrated';
 import { appLockPlatform, lockFinance, unlockFinance, useAppLockEnabled, useFinanceLocked } from '../lib/appLock';
 import { setViewOnly, useViewOnly } from '../lib/viewOnly';
+import { UpdateMenuRow, useUpdate } from './UpdateChecker';
 
 type DrawerContextValue = {
   open: () => void;
@@ -340,6 +341,12 @@ function AppDrawer() {
 
   const [mounted, setMounted] = useState(visible);
   const progress = useRef(new Animated.Value(0)).current;
+  const { checkQuiet } = useUpdate();
+
+  // בפתיחת התפריט — בדיקת עדכון שקטה ברקע; גרסה חדשה מוצגת כשורה בראש התפריט.
+  useEffect(() => {
+    if (visible) checkQuiet();
+  }, [visible, checkQuiet]);
 
   useEffect(() => {
     if (visible) {
@@ -472,6 +479,7 @@ function DrawerBody({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <ScrollView contentContainerStyle={drawerStyles.body}>
       <AccountSwitcher onSwitched={onNavigate} />
+      <UpdateMenuRow onPress={onNavigate} />
       {MAIN_LINKS.filter(ok).map(navItem)}
       <View style={drawerStyles.divider} />
       {PAY_LINKS.map(navItem)}

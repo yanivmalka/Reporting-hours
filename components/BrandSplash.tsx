@@ -6,6 +6,8 @@
  * באותו סדר, באותה רשת ובאותו מרווח כמו ברקע האייקון, ושעון החול במקומו ברשת.
  * בפתיחה המסך מתחיל בגודל אייקון (שעון החול בגודל ובמקום של מסך הפתיחה של המערכת) ומתרחב במהירות למסך מלא — כאילו נכנסים לתוך האייקון —
  * ואז עולים השם והמשפט. אחרי 3 שניות נעלם בדהייה; לחיצה בכל מקום מדלגת.
+ * מתחת למשפט — שורת התקדמות שמתחלפת (טוען · מייבא · מסנכרן / שמור במכשיר · מוודא · מוכן),
+ * כדי שירגיש שהאפליקציה עובדת; שלב הסנכרון לפי מצב הסנכרון בפועל (`getSyncStatus`).
  *
  * הרשת מחזורית בריבוע של 1024 יחידות אייקון (assets/splash-world.png נוצר מאותה הגדרה
  * כמו רקע האייקון), ולכן אריח חוזר שמתחיל בכפולה של 1024 שומר על הסדר.
@@ -23,6 +25,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useI18n } from '../lib/i18n';
+import { getSyncStatus, onSyncStatus, type SyncStatus } from '../lib/sync';
 import { brandImages } from '../theme/brandAssets';
 import { useTheme } from '../theme/ThemeContext';
 import { Text } from './Text';
@@ -44,6 +47,9 @@ const TEXT_MS = 380;
 /** מספיק זמן לקרוא את השם והמשפט; לחיצה בכל מקום מדלגת. */
 const SHOW_MS = 3000;
 const FADE_MS = 500;
+/** שלבי שורת ההתקדמות — מתחלפים לאורך זמן התצוגה. */
+const STEPS = ['loading', 'importing', 'sync', 'verifying', 'ready'] as const;
+const STEP_MS = Math.round((TEXT_MS + SHOW_MS) / STEPS.length);
 
 /** הפעלה קרה בלבד: טעינה מחדש של עץ המסכים (סנכרון, הדגמה) לא מציגה אותו שוב. */
 let shownOnce = false;
@@ -57,6 +63,14 @@ export function BrandSplash() {
   const zoom = useRef(new Animated.Value(0)).current;
   const text = useRef(new Animated.Value(0)).current;
   const fading = useRef(false);
+  const [step, setStep] = useState(0);
+  const [sync, setSync] = useState<SyncStatus>(getSyncStatus);
+  useEffect(() => onSyncStatus(setSync), []);
+  useEffect(() => {
+    if (!visible || !loaded) return;
+    const timer = setInterval(() => setStep((n) => Math.min(n + 1, STEPS.length - 1)), STEP_MS);
+    return () => clearInterval(timer);
+  }, [visible, loaded]);
 
   const fadeOut = useCallback(() => {
     if (fading.current) return;
@@ -111,6 +125,15 @@ export function BrandSplash() {
     top: lerp(START / 2 - WORLD / 2, cy - WORLD / 2),
     transform: [{ scale: lerp(START / ICON, 1) }],
   };
+  const stepKey = STEPS[step];
+  const progress =
+    stepKey === 'sync'
+      ? sync === 'syncing'
+        ? t('splash.syncing')
+        : sync === 'synced'
+          ? t('splash.synced')
+          : t('splash.local')
+      : t(`splash.${stepKey}`);
   const textShift = text.interpolate({ inputRange: [0, 1], outputRange: [14, 0] });
 
   return (
@@ -136,6 +159,9 @@ export function BrandSplash() {
         >
           <Text style={styles.name}>{t('splash.name')}</Text>
           <Text style={styles.tagline}>{t('splash.tagline')}</Text>
+          <Text style={styles.progress} accessibilityLiveRegion="polite">
+            {progress}
+          </Text>
         </Animated.View>
       </Pressable>
     </Animated.View>
@@ -150,4 +176,5 @@ const styles = StyleSheet.create({
   texts: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 10 },
   name: { fontSize: 46, fontWeight: '700', color: '#FFFFFF', textAlign: 'center' },
   tagline: { fontSize: 18, color: '#C9E3E2', textAlign: 'center' },
+  progress: { marginTop: 18, fontSize: 14, color: 'rgba(255,255,255,0.72)', textAlign: 'center' },
 });

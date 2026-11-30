@@ -157,22 +157,21 @@ export function ForecastChart({
         })}
       </View>
 
-      {onClearFilter || onToday ? (
-        <View style={styles.toolbar}>
-          {onClearFilter ? (
-            <Pressable onPress={onClearFilter} accessibilityRole="button" style={styles.clear}>
-              <Icon name="filter-remove-outline" size={16} color={colors.textOnBrand} />
-              <Text style={styles.clearText}>נקה סינון</Text>
-            </Pressable>
-          ) : null}
-          {onToday ? (
-            <Pressable onPress={onToday} accessibilityRole="link" hitSlop={8} style={styles.today}>
-              <Icon name="calendar-today" size={16} color={colors.brand} />
-              <Text style={styles.todayText}>לחודש הנוכחי</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
+      {/* שורת הכלים תמיד תופסת מקום — כך המעבר בין חודש / סמסטר / שנה לא מזיז את הגרף והבוררים */}
+      <View style={styles.toolbar}>
+        {onClearFilter ? (
+          <Pressable onPress={onClearFilter} accessibilityRole="button" style={styles.clear}>
+            <Icon name="filter-remove-outline" size={16} color={colors.textOnBrand} />
+            <Text style={styles.clearText}>נקה סינון</Text>
+          </Pressable>
+        ) : null}
+        {onToday ? (
+          <Pressable onPress={onToday} accessibilityRole="link" hitSlop={8} style={styles.today}>
+            <Icon name="calendar-today" size={16} color={colors.brand} />
+            <Text style={styles.todayText}>לחודש הנוכחי</Text>
+          </Pressable>
+        ) : null}
+      </View>
 
       <Animated.View style={bodyFlash}>
         {empty ? (
@@ -322,7 +321,7 @@ const makeStyles = (c: ColorScheme, layout: StyleLayout) =>
     resChipOn: { backgroundColor: c.surface, ...cardShadow },
     resText: { fontSize: 13, color: c.textMuted },
     resTextOn: { fontWeight: '700', color: c.text },
-    toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.md, flexWrap: 'wrap' },
+    toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.md, flexWrap: 'wrap', minHeight: 34 },
     clear: {
       flexDirection: 'row',
       alignItems: 'center',
