@@ -18,6 +18,7 @@ import { parseTime } from './time';
 import { activeWorkplaces, type Workplace } from './workplaces';
 import { beforeTracking } from './trackingStart';
 import { isoDate } from './dates';
+import { isJointCancel } from './jointReason';
 
 /** מצב המפגשים שמתקיימים (נקודה מלאה). */
 export type MainStatus = 'done' | 'missing' | 'planned';
@@ -81,6 +82,8 @@ export function dayStatuses(date: string, input: DayStatusInput, now: Date = new
   if (!beforeTracking(date)) {
     for (const x of canceledOn(input.courses, date, plan.cancel, plan.moves)) {
       if (!ids.has(x.course.workplaceId)) continue;
+      // "דווח יחד" התקיים (השעות בדיווח של הקורס הסמוך) — לא טבעת "בוטל".
+      if (isJointCancel(x.cancel)) continue;
       const off = OFF_OF[x.cancel.kind];
       if (off) out.add(off);
     }

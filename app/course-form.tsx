@@ -345,6 +345,7 @@ function CourseFormScreenInner() {
   const canceledDots = dots.filter((d) => d.state === 'canceled');
   const counts = {
     reported: dots.filter((d) => d.state === 'reported').length,
+    joint: dots.filter((d) => d.state === 'joint').length,
     canceled: canceledDots.length,
     auto: dots.filter((d) => d.state === 'auto').length,
     vacation: dots.filter((d) => d.state === 'vacation').length,
@@ -357,6 +358,7 @@ function CourseFormScreenInner() {
         <Text style={styles.dateLabel}>
           {[
             counts.reported === 1 ? 'דווח 1' : `${counts.reported} דווחו`,
+            counts.joint ? (counts.joint === 1 ? 'דווח 1 יחד עם קורס סמוך' : `${counts.joint} דווחו יחד עם קורס סמוך`) : null,
             counts.canceled ? (counts.canceled === 1 ? 'בוטל 1' : `${counts.canceled} בוטלו`) : null,
             counts.auto ? (counts.auto === 1 ? 'בוטל 1 אוטומטית' : `${counts.auto} בוטלו אוטומטית`) : null,
             counts.vacation ? (counts.vacation === 1 ? 'מפגש 1 בחופשה' : `${counts.vacation} בחופשה`) : null,

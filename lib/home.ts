@@ -10,7 +10,7 @@ import { accumulatedTotal, redeemableHours, entryOf, type AccumulatedState } fro
 import { courseReport, courseReported, coursesOn, sessionCancel, timeRange, workplacesWithActiveCourse, type Course } from './courses';
 import { currentPayPeriod, currentPeriods, daysUntil, isoDate } from './dashboard';
 import type { PayBasis } from './payBasis';
-import { isLocked, overduePayments, payrollItems, pendingPayroll, statusKey, type StatusMap } from './payroll';
+import { expectedPayment, isLocked, overduePayments, payrollItems, pendingPayroll, statusKey, type StatusMap } from './payroll';
 import { inPayPeriod, type WorkReport } from './reports';
 import { currentPlan, NO_CANCEL, type Cancellation, type PlanIndex } from './sessions';
 import { recommendations } from './recommend';
@@ -18,7 +18,9 @@ import { parseTime } from './time';
 import { activeWorkplaces, isTaxi, missingTaxCoordination, type Workplace } from './workplaces';
 import { beforeTracking } from './trackingStart';
 import { NEAR_DAYS, type NearDayKey } from './nearDays';
+import { isJointCancel, jointPartner } from './jointReason';
 import { effectiveReminder, FLAG_ICON, FLAG_LABEL, stamp, type SessionNote } from './sessionNotes';
+import type { OpeningDue } from './openingDues';
 
 // ───────────────────────── ברכה ─────────────────────────
 
@@ -58,8 +60,9 @@ const minutesOfDay = (d: Date) => d.getHours() * 60 + d.getMinutes();
  * reported — דווח · pending — הסתיים ולא דווח (היום או בימים שעברו) ·
  * now — מתקיים עכשיו · later — בהמשך היום · upcoming — ביום עתידי ·
  * canceled — בוטל (חג / שבתון, או סומן ידנית "לא התקיים").
+ * joint — דווח יחד עם קורס סמוך (התקיים; השעות בדיווח של הקורס השני).
  */
-export type SessionStatus = 'reported' | 'pending' | 'now' | 'later' | 'upcoming' | 'canceled';
+export type SessionStatus = 'reported' | 'pending' | 'now' | 'later' | 'upcoming' | 'canceled' | 'joint';
 
 export type AgendaItem = {
   course: Course;
@@ -143,7 +146,13 @@ export function agenda(
       const covering = report?.id;
       // מפגש שנמחק מהתכנון מוסתר מהלו״ז (מופיע רק בדף הקורס, ומשם מחזירים).
       if (canceled?.kind === 'removed' && !covering) continue;
-      if (canceled && !covering) {
+      if (canceled && !covering && isJointCancel(canceled)) {
+        // דווח יחד עם קורס סמוך — התקיים. מקשר לדיווח המשותף.
+        status = 'joint';
+        const partnerName = jointPartner(canceled.reason);
+        const partner = courses.find((c) => c.workplaceId === course.workplaceId && c.id !== course.id && c.name === partnerName);
+        reportId = partner ? courseReport(partner, date, reports)?.id : undefined;
+      } else if (canceled && !covering) {
         status = 'canceled';
       } else if (offset <= 0) {
         reportId = report?.id;
@@ -162,7 +171,7 @@ export function agenda(
         reportId,
         // מפגש שדווח — השעות שדווחו בפועל, לא שעות הקורס.
         time: report && status === 'reported' ? timeRange(report.start, report.end) : timeRange(course.start, course.end),
-        cancel: status === 'canceled' ? canceled : undefined,
+        cancel: status === 'canceled' || status === 'joint' ? canceled : undefined,
       });
     }
     return { key, offset, label, date, dayLabel: longDayLabel(d), items };
@@ -274,6 +283,11 @@ export type HomeAlert = {
   /** שורה נוספת מתחת לגוף (למשל שמות המוסדות) — בשורה אחת שמתקצרת, ולצדה (משמאל) הפעולה */
   detail?: string;
   action?: { label: string; href?: Href; tel?: string };
+  /**
+   * התראה שנשארת עד שהמצב משתנה (למשל תשלום שטרם סומן כהתקבל): בלי ✕ ולא
+   * מוסתרת גם אם נסגרה בעבר.
+   */
+  sticky?: boolean;
 };
 
 export type AlertInput = {
@@ -287,6 +301,8 @@ export type AlertInput = {
   recommendDismissed?: readonly string[];
   /** פרטי מפגשים (lib/sessionNotes.ts) — לתזכורות */
   notes?: readonly SessionNote[];
+  /** סכומים לתשלום מלפני נקודת הפתיחה (lib/openingDues.ts) — לתשלומים שטרם סומנו */
+  openingDues?: readonly OpeningDue[];
   now?: Date;
   /** תמונת מצב של הביטולים וההעברות — ברירת מחדל: הנוכחית, נלקחת פעם אחת לכל החישוב */
   plan?: PlanIndex;
@@ -427,6 +443,40 @@ function missingAlerts(
   ];
 }
 
+export type UnmarkedPayment = {
+  /** שם מקום העבודה */
+  name: string;
+  /** מועד התשלום הצפוי */
+  expected: string;
+  /** סכום מלפני נקודת הפתיחה (ולא דוח שכר) */
+  opening: boolean;
+};
+
+/**
+ * תשלומים שמועדם הצפוי עבר ועדיין לא סומנו כהתקבלו — דוחות שכר שנשלחו
+ * (`overduePayments`) וסכומים מלפני נקודת הפתיחה. ממוינים לפי המועד (הוותיק ראשון).
+ * ההתראה נשארת עד שמסמנים (בקשת המשתמש, 2.12.2026).
+ */
+export function unmarkedPayments(
+  workplaces: readonly Workplace[],
+  items: ReturnType<typeof payrollItems>,
+  dues: readonly OpeningDue[],
+  now: Date,
+): UnmarkedPayment[] {
+  const today = isoDate(now);
+  const out: UnmarkedPayment[] = overduePayments(items, now).map((i) => ({
+    name: i.workplace.name,
+    expected: expectedPayment(i.workplace, i.period, i.status, now),
+    opening: false,
+  }));
+  for (const d of dues) {
+    if (d.paidAt || d.expected >= today) continue;
+    const w = workplaces.find((x) => x.id === d.workplaceId);
+    if (w) out.push({ name: w.name, expected: d.expected, opening: true });
+  }
+  return out.sort((a, b) => a.expected.localeCompare(b.expected));
+}
+
 /** כל ההתראות למסך הבית, מהדחוף לפחות דחוף. */
 export function homeAlerts(input: AlertInput): HomeAlert[] {
   const now = input.now ?? new Date();
@@ -443,15 +493,22 @@ export function homeAlerts(input: AlertInput): HomeAlert[] {
 
   // דוחות שכר ותיאום מס (אותה לוגיקה שהייתה בבאנר התזכורות).
   const items = payrollItems(workplaces, reports, input.payroll);
-  const overdue = overduePayments(items, now);
-  if (overdue.length) {
+  const unmarked = unmarkedPayments(workplaces, items, input.openingDues ?? [], now);
+  if (unmarked.length) {
+    const onlyOpening = unmarked.every((u) => u.opening);
+    const first = unmarked[0];
     out.push({
-      key: `overdue|${overdue.map((o) => o.workplace.id).join(',')}`,
+      key: 'unmarked-payments',
       icon: 'cash-clock',
       tone: 'danger',
-      title: overdue.length === 1 ? 'תשלום אחד באיחור' : `${overdue.length} תשלומים באיחור`,
-      body: `טרם סומנו כשולמו: ${names(overdue.map((o) => o.workplace.name))}`,
-      action: { label: 'מעקב תשלומים', href: '/payments' },
+      title: unmarked.length === 1 ? 'תשלום שטרם סומן כהתקבל' : `${unmarked.length} תשלומים שטרם סומנו כהתקבלו`,
+      body:
+        unmarked.length === 1
+          ? `${first.name} · היה צפוי ב־${shortDate(first.expected)}. אם התקבל — כדאי לסמן; אם לא — לברר.`
+          : `היה צפוי לקבל אותם עד היום. אם התקבלו — כדאי לסמן; אם לא — לברר.`,
+      detail: unmarked.length === 1 ? undefined : names(unmarked.map((u) => u.name)),
+      action: { label: onlyOpening ? 'לסימון התשלום' : 'מעקב תשלומים', href: onlyOpening ? '/opening' : '/payments' },
+      sticky: true,
     });
   }
   // היום האחרון לדיווח שכר מתקרב (עד 3 ימים) — דוח שלא יישלח עד סופו ישולם רק בחודש הבא.
@@ -499,6 +556,23 @@ export function homeAlerts(input: AlertInput): HomeAlert[] {
       title: `${p.daysToExpected === 0 ? 'היום' : 'מחר'} צפוי תשלום — ${p.workplace.name}`,
       body: `עבור \u2066${shortDate(p.period.start)}–${shortDate(p.period.end)}\u2069.`,
       action: { label: 'מעקב תשלומים', href: '/payments' },
+    });
+  }
+
+  // סכום מלפני נקודת הפתיחה שצפוי היום / מחר.
+  const today = isoDate(now);
+  const tomorrow = isoDate(addDays(now, 1));
+  for (const d of input.openingDues ?? []) {
+    if (d.paidAt || (d.expected !== today && d.expected !== tomorrow)) continue;
+    const w = workplaces.find((x) => x.id === d.workplaceId);
+    if (!w) continue;
+    out.push({
+      key: `payday-opening|${d.id}|${d.expected}`,
+      icon: 'calendar-check-outline',
+      tone: 'info',
+      title: `${d.expected === today ? 'היום' : 'מחר'} צפוי תשלום — ${w.name}`,
+      body: d.note ? `${d.note} (מלפני נקודת הפתיחה).` : 'סכום מלפני נקודת הפתיחה.',
+      action: { label: 'לסימון התשלום', href: '/opening' },
     });
   }
 

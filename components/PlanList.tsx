@@ -32,6 +32,7 @@ import { workplaceColor } from '../theme/workplaceColors';
 import { beforeTracking, getTrackingStart } from '../lib/trackingStart';
 import { MonthDivider } from './MonthDivider';
 import { useSessionNotes } from './useSessionNotes';
+import { isJointCancel, jointPartner } from '../lib/jointReason';
 import { FLAG_ICON, noteFor } from '../lib/sessionNotes';
 import { parseTime, todayISO } from '../lib/time';
 import { nearDay } from '../lib/nearDays';
@@ -52,8 +53,11 @@ export function NearDayChip({ date, today }: { date: string; today: string }) {
   );
 }
 
-/** planned — עתידי; pending — היום ולא דווח; now — מתקיים כעת; missing — עבר ולא דווח */
-export type SessionStatus = 'planned' | 'pending' | 'now' | 'missing' | 'reported' | 'canceled' | 'moved' | 'untracked';
+/**
+ * planned — עתידי; pending — היום ולא דווח; now — מתקיים כעת; missing — עבר ולא דווח;
+ * joint — דווח יחד עם קורס סמוך (התקיים; השעות בדיווח של הקורס השני, `reportId` — הדיווח המשותף).
+ */
+export type SessionStatus = 'planned' | 'pending' | 'now' | 'missing' | 'reported' | 'joint' | 'canceled' | 'moved' | 'untracked';
 type Status = SessionStatus;
 
 export type SessionRowData = {
@@ -157,6 +161,7 @@ export function PlanList({
   const expected = active.reduce((n, w) => n + expectedFor(w, courses, period, basis), 0);
   const counts = {
     reported: rows.filter((r) => r.status === 'reported').length,
+    joint: rows.filter((r) => r.status === 'joint').length,
     pending: rows.filter((r) => r.status === 'pending' || r.status === 'now' || r.status === 'missing').length,
     planned: rows.filter((r) => r.status === 'planned').length,
     canceled: rows.filter((r) => r.status === 'canceled').length,
@@ -168,6 +173,7 @@ export function PlanList({
       <View style={styles.summary}>
         <Text style={styles.summaryTitle}>
           {rows.length} מפגשים · {counts.reported} דווחו · {counts.pending} לדיווח
+          {counts.joint ? ` · ${counts.joint} דווחו יחד` : ''}
           {counts.planned ? ` · ${counts.planned} מתוכננים` : ''}
           {counts.canceled ? ` · ${counts.canceled} בוטלו` : ''}
         </Text>
@@ -227,7 +233,8 @@ export function PlanList({
             ))}
             {(() => {
               // סיכום היום לפי מקום עבודה — כשיש ביום יותר ממפגש אחד שמתקיים (לא בוטל / הועבר).
-              const held = list.filter((r) => r.status !== 'canceled' && r.status !== 'moved');
+              // "דווח יחד" — השעות כבר בדיווח של הקורס הסמוך, ולכן לא נספר שוב.
+              const held = list.filter((r) => r.status !== 'canceled' && r.status !== 'moved' && r.status !== 'joint');
               if (held.length < 2) return null;
               const totals = dayTotalsByWorkplace(
                 held.map((r) => {
@@ -274,9 +281,18 @@ export function buildSessionRows(
     if (!workplace) continue;
     for (const s of allCourseSessions(course, from, to)) {
       if (s.cancel?.kind === 'removed') continue; // נמחק מהתכנון — מוסתר
-      const report = courseReport(course, s.date, reports);
+      let report = courseReport(course, s.date, reports);
+      const joint = !report && !beforeTracking(s.date) && isJointCancel(s.cancel);
+      if (joint) {
+        // הדיווח המשותף — של הקורס הסמוך באותו מקום ויום.
+        const name = jointPartner(s.cancel?.reason);
+        const partner = courses.find((c) => c.workplaceId === course.workplaceId && c.id !== course.id && c.name === name);
+        report = partner ? courseReport(partner, s.date, reports) : undefined;
+      }
       // לפני תחילת המעקב ולא דווח — גם מפגש שבוטל / הועבר אינו מוצג (רק שורת הספירה).
-      const status: Status = report
+      const status: Status = joint
+        ? 'joint'
+        : report
         ? 'reported'
         : beforeTracking(s.date)
           ? 'untracked'
@@ -297,10 +313,10 @@ export function buildSessionRows(
         date: s.date,
         status,
         reportId: report?.id,
-        reported: report ? { start: report.start, end: report.end } : undefined,
-        saved: report ? savedLabel(report) : undefined,
+        reported: report && !joint ? { start: report.start, end: report.end } : undefined,
+        saved: report && !joint ? savedLabel(report) : undefined,
         academic:
-          report && basis && basisFor(workplace, basis) === 'academic' ? reportAcademicLine(report) : undefined,
+          report && !joint && basis && basisFor(workplace, basis) === 'academic' ? reportAcademicLine(report) : undefined,
         cancel: s.cancel,
         movedFrom: s.movedFrom,
       });
@@ -364,6 +380,7 @@ export function SessionRow({
     now: { label: 'עכשיו', fg: colors.textOnBrand, bg: colors.brand },
     missing: { label: 'חסר', fg: colors.warning, bg: colors.background },
     reported: { label: 'דווח', fg: colors.success, bg: colors.brandLight },
+    joint: { label: 'דווח יחד', fg: colors.success, bg: colors.brandLight },
     canceled: { label: 'בוטל', fg: colors.dangerText, bg: colors.dangerSoft },
     moved: { label: 'הועבר', fg: colors.textMuted, bg: colors.background },
     untracked: { label: 'לפני המעקב', fg: colors.textMuted, bg: colors.background },
@@ -395,6 +412,8 @@ export function SessionRow({
           {showDate ? `${dayTitle(r.date)} · ` : ''}
           {r.status === 'moved' && r.cancel?.movedTo
             ? `הועבר ל־${short(r.cancel.movedTo)}`
+            : r.status === 'joint'
+              ? `${timeRange(r.course.start, r.course.end)} · ${r.cancel?.reason ?? 'דווח יחד'}`
             : r.status === 'canceled' && r.cancel?.reason
               ? r.cancel.reason
               : r.reported

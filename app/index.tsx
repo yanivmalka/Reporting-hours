@@ -32,6 +32,7 @@ import { loadPayrollStatus } from '../lib/payroll';
 import { loadProfile } from '../lib/profile';
 import { loadReports } from '../lib/reports';
 import { loadDismissedRecommendations } from '../lib/recommend';
+import { loadOpeningDues } from '../lib/openingDues';
 import { readJSON, writeJSON } from '../lib/storage';
 import { isTaxi, loadWorkplaces, type Workplace } from '../lib/workplaces';
 import { isoDate } from '../lib/dashboard';
@@ -110,15 +111,16 @@ export default function HomeScreen() {
         readJSON<string[]>(DISMISSED_KEY, []),
         loadDismissedRecommendations(),
         loadSessionNotes(),
+        loadOpeningDues(),
       ]),
     [basis],
-    ([workplaces, reports, courses, accumulated, payroll, profile, gone, recommendDismissed, notes]) => {
+    ([workplaces, reports, courses, accumulated, payroll, profile, gone, recommendDismissed, notes, openingDues]) => {
       const at = new Date();
       setNow(at);
       setDismissed(gone);
       setData({
         days: agenda(courses, workplaces, reports, at),
-        alerts: homeAlerts({ workplaces, courses, reports, accumulated, payroll, basis, recommendDismissed, notes, now: at }),
+        alerts: homeAlerts({ workplaces, courses, reports, accumulated, payroll, basis, recommendDismissed, notes, openingDues, now: at }),
         name: firstName(profile.fullName),
         next: nextRelevantDay(courses, workplaces, reports, at),
         courses,
@@ -147,7 +149,8 @@ export default function HomeScreen() {
   const reportHref: Href = next ? { pathname: '/report', params: { date: next.date } } : '/report';
   const missingMode = next?.kind === 'missing';
   const allAlerts = data?.alerts ?? [];
-  const isHidden = (a: HomeAlert) => dismissed.includes(dismissId(a)) || dismissed.includes(a.key);
+  // התראה "דביקה" (תשלום שטרם סומן) לא מוסתרת — נשארת עד שהמצב משתנה.
+  const isHidden = (a: HomeAlert) => !a.sticky && (dismissed.includes(dismissId(a)) || dismissed.includes(a.key));
   const visibleAlerts = allAlerts.filter((a) => !isHidden(a));
   const hiddenAlerts = allAlerts.filter(isHidden);
   const hiddenCount = hiddenAlerts.filter((a) => !revealed.includes(a.key)).length;
@@ -194,7 +197,7 @@ export default function HomeScreen() {
   }
 
   const todayCount = today?.items.filter((i) => i.status !== 'canceled').length ?? 0;
-  const todayReported = today?.items.filter((i) => i.status === 'reported').length ?? 0;
+  const todayReported = today?.items.filter((i) => i.status === 'reported' || i.status === 'joint').length ?? 0;
 
   return (
     <Screen>
@@ -426,8 +429,8 @@ export default function HomeScreen() {
                         item.reportId
                           ? // מפגש שדווח — תצוגת הדיווח (עריכה בכפתור, "חזרה" חוזרת לכאן)
                             () => router.push({ pathname: '/report-view', params: { id: item.reportId } })
-                          : item.status === 'canceled'
-                            ? // מבוטל — הסיבה והחזרה
+                          : item.status === 'canceled' || item.status === 'joint'
+                            ? // מבוטל — הסיבה והחזרה (דווח יחד בלי דיווח שנמצא — אותו דיאלוג)
                               () => openCancel(item)
                             : item.status === 'upcoming'
                               ? // עתידי — פרטי המפגש (ומשם ביטול)
@@ -494,6 +497,7 @@ const STATUS_LABEL: Record<SessionStatus, string> = {
   now: 'עכשיו',
   later: 'בהמשך היום',
   canceled: 'בוטל',
+  joint: 'דווח יחד',
   upcoming: '',
 };
 
@@ -511,7 +515,8 @@ function dayDot(
   const live = d.items.filter((it) => it.status !== 'canceled');
   if (live.length === 0) return { ring: colors.textMuted, label: 'כל המפגשים בוטלו' };
   if (live.some((it) => it.status === 'pending')) return { fill: colors.warning, label: 'יש מפגשים לדיווח' };
-  if (live.every((it) => it.status === 'reported')) return { fill: colors.success, label: 'הכול דווח' };
+  // "דווח יחד" — התקיים ודווח (בדיווח של הקורס הסמוך).
+  if (live.every((it) => it.status === 'reported' || it.status === 'joint')) return { fill: colors.success, label: 'הכול דווח' };
   return { fill: colors.text, label: 'מפגשים מתוכננים' };
 }
 
@@ -534,7 +539,7 @@ function SessionRow({ item, onPress, note }: { item: AgendaItem; onPress?: () =>
   const styles = useThemedStyles(makeStyles);
   const { colors } = useTheme();
   const tone =
-    item.status === 'reported'
+    item.status === 'reported' || item.status === 'joint'
       ? { bg: mix(colors.success, colors.surface, 0.88), fg: colors.success }
       : item.status === 'pending'
         ? { bg: mix(colors.warning, colors.surface, 0.86), fg: colors.warning }
@@ -559,7 +564,9 @@ function SessionRow({ item, onPress, note }: { item: AgendaItem; onPress?: () =>
           {item.course.name}
         </Text>
         <Text style={styles.sessionMeta} numberOfLines={1}>
-          {canceled && item.cancel?.reason
+          {item.status === 'joint' && item.cancel?.reason
+            ? `${item.time} · ${item.cancel.reason}`
+            : canceled && item.cancel?.reason
             ? `${item.cancel.reason} · ${item.workplace.name}`
             : `${item.time} · ${item.workplace.name}`}
         </Text>
@@ -573,6 +580,7 @@ function SessionRow({ item, onPress, note }: { item: AgendaItem; onPress?: () =>
       ) : (
         <View style={[styles.chip, { backgroundColor: tone.bg }]}>
           {item.status === 'reported' ? <Icon name="check-circle" size={14} color={tone.fg} /> : null}
+          {item.status === 'joint' ? <Icon name="link-variant" size={14} color={tone.fg} /> : null}
           {canceled ? <Icon name="cancel" size={14} color={tone.fg} /> : null}
           <Text style={[styles.chipText, { color: tone.fg }]}>{STATUS_LABEL[item.status]}</Text>
         </View>
@@ -633,15 +641,17 @@ function AlertCard({
           </View>
         ) : null}
       </View>
-      <Pressable
-        onPress={onDismiss}
-        accessibilityRole="button"
-        accessibilityLabel="סגירת ההתראה"
-        hitSlop={8}
-        style={styles.alertClose}
-      >
-        <Icon name="close" size={18} color={colors.textMuted} />
-      </Pressable>
+      {alert.sticky ? null : (
+        <Pressable
+          onPress={onDismiss}
+          accessibilityRole="button"
+          accessibilityLabel="סגירת ההתראה"
+          hitSlop={8}
+          style={styles.alertClose}
+        >
+          <Icon name="close" size={18} color={colors.textMuted} />
+        </Pressable>
+      )}
     </Pressable>
   );
 }

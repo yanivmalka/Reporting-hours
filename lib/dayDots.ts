@@ -17,14 +17,15 @@ export type MergedDay<D extends DayPart> = {
   held: number;
 };
 
-const HELD = new Set(['reported', 'open']);
+/** 'joint' — דווח יחד עם קורס סמוך: התקיים ונחשב מדווח. */
+const HELD = new Set(['reported', 'joint', 'open']);
 
 export function mergeDotsByDay<D extends DayPart>(dots: readonly D[]): MergedDay<D>[] {
   const map = new Map<string, D[]>();
   for (const d of dots) map.set(d.date, [...(map.get(d.date) ?? []), d]);
   return [...map].map(([date, parts]) => {
     const held = parts.filter((p) => HELD.has(p.state));
-    const reported = held.filter((p) => p.state === 'reported').length;
+    const reported = held.filter((p) => p.state === 'reported' || p.state === 'joint').length;
     const state: MergedDay<D>['state'] =
       held.length === 0
         ? parts[0].state

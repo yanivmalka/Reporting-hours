@@ -11,6 +11,7 @@
  *   …
  *   {sessionDialog.dialog}
  */
+import { isJointCancel } from '../lib/jointReason';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from './Text';
@@ -195,10 +196,13 @@ function SessionCancelDialog({ request, onClose }: { request: SessionCancelReque
     <Button key="back" label="חזרה" variant="secondary" onPress={onClose} disabled={busy} />,
   ];
 
+  // "דווח יחד עם …" — המפגש התקיים; מוצג כמצב חיובי ולא כ"בוטל".
+  const joint = isJointCancel(canceled);
+
   return (
     <Dialog
-      title={canceled ? 'המפגש בוטל' : 'ביטול מפגש'}
-      compactTitle={`${canceled ? 'המפגש בוטל' : 'ביטול מפגש'} · ${request.course.name}`}
+      title={joint ? 'דווח יחד' : canceled ? 'המפגש בוטל' : 'ביטול מפגש'}
+      compactTitle={`${joint ? 'דווח יחד' : canceled ? 'המפגש בוטל' : 'ביטול מפגש'} · ${request.course.name}`}
       onClose={onClose}
       alert
       head={
@@ -211,7 +215,9 @@ function SessionCancelDialog({ request, onClose }: { request: SessionCancelReque
     >
           {canceled ? (
             <Text style={styles.reason}>
-              {canceled.auto
+              {joint
+                ? `המפגש התקיים ו${canceled.reason} — השעות שלו בדיווח המשותף. "המפגש התקיים" מפריד אותו לדיווח משלו.`
+                : canceled.auto
                 ? `בוטל אוטומטית: ${canceled.reason}. "המפגש התקיים" מחזיר רק את המפגש הזה; את סוגי הימים המבוטלים בוחרים בהגדרות.`
                 : canceled.kind === 'moved'
                   ? `${canceled.reason}. "המפגש התקיים" מחזיר אותו לתאריך המקורי.`
