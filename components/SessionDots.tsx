@@ -6,6 +6,7 @@
  *   בפינה; חלק דווחו — "דווח חלקית": מסגרת ירוקה ו"1/2" בפינה (lib/dayDots.ts).
  * תצוגה בלבד: לחיצה על עיגול מועברת ל־`onPress` (ניווט או הצגת פרטים).
  */
+import { isJointCancel } from '../lib/jointReason';
 import { StyleSheet, View } from 'react-native';
 import { Text } from './Text';
 import { Pressable } from './Pressable';
@@ -16,7 +17,7 @@ import { spacing } from '../theme/colors';
 import { useTheme } from '../theme/ThemeContext';
 import { useStyles, type ColorScheme, type StyleLayout } from '../theme/useStyles';
 
-export type DotState = 'reported' | 'open' | 'canceled' | 'removed' | 'auto' | 'vacation' | 'moved';
+export type DotState = 'reported' | 'joint' | 'open' | 'canceled' | 'removed' | 'auto' | 'vacation' | 'moved';
 
 export type SessionDot = CourseSession & { state: DotState; reportId?: string };
 
@@ -33,6 +34,8 @@ export function sessionDots<R extends ReportLike & { id: string }>(
     const report = courseReport(course, s.date, reports);
     const state: DotState = report
       ? 'reported'
+      : isJointCancel(s.cancel)
+        ? 'joint' // התקיים — דווח יחד עם קורס סמוך
       : s.cancel?.kind === 'canceled'
         ? 'canceled'
         : s.cancel?.kind === 'removed'
@@ -56,6 +59,7 @@ export function dotDescription(s: SessionDot): string {
   const parts = [`${d}/${m}/${String(y).slice(2)}`];
   const label: Record<DotState, string> = {
     reported: 'דווח',
+    joint: 'דווח יחד',
     open: 'מתוכנן',
     canceled: 'בוטל — נשאר בפוטנציאל',
     removed: 'בוטל והוסר מהפוטנציאל',
@@ -81,6 +85,7 @@ function useTones(): Record<ToneState, Tone> {
   return {
     partial: { bg: colors.surface, fg: colors.success, border: colors.success },
     reported: { bg: mix(colors.success, colors.surface, 0.82), fg: colors.success, border: colors.success },
+    joint: { bg: mix(colors.success, colors.surface, 0.82), fg: colors.success, border: colors.success, dashed: true },
     open: { bg: colors.surface, fg: colors.textMuted, border: colors.border },
     canceled: { bg: mix(colors.danger, colors.surface, 0.85), fg: colors.danger, border: colors.danger, dashed: true },
     removed: { bg: colors.background, fg: colors.textMuted, border: colors.textMuted, dashed: true, strike: true },
@@ -130,7 +135,7 @@ function Dot({
         <View
           style={[
             small ? styles.badgeSmall : styles.badge,
-            { backgroundColor: state === 'partial' || state === 'reported' ? colors.success : colors.textMuted },
+            { backgroundColor: state === 'partial' || state === 'reported' || state === 'joint' ? colors.success : colors.textMuted },
           ]}
         >
           <Text style={small ? styles.badgeTextSmall : styles.badgeText}>{badge}</Text>
@@ -143,7 +148,7 @@ function Dot({
 /** תווית העיגול: היום בחודש, עם ← להעברה ו־✓ לדווח. */
 function dotLabel(s: Pick<SessionDot, 'date' | 'state' | 'movedFrom'>, state: ToneState = s.state): string {
   const label = s.state === 'moved' ? `${day(s.date)}←` : s.movedFrom ? `←${day(s.date)}` : day(s.date);
-  return state === 'reported' ? `${label}✓` : label;
+  return state === 'reported' || state === 'joint' ? `${label}✓` : label;
 }
 
 /**
@@ -219,7 +224,7 @@ export function SessionDots<D extends SessionDot>({
           >
             <Dot
               state={s.state}
-              label={s.state === 'reported' ? `${label}✓` : label}
+              label={s.state === 'reported' || s.state === 'joint' ? `${label}✓` : label}
               extra={s.kind === 'extra'}
               selected={selected === s.date}
             />
@@ -289,6 +294,7 @@ export function SessionDotsLegend({
   const candidates: Item[] = [
     { state: 'reported', label: '✓', text: 'דווח', show: has((d) => d.state === 'reported') },
     { state: 'open', label: '', text: 'מתוכנן', show: has((d) => d.state === 'open' && d.kind !== 'extra') },
+    { state: 'joint', label: '✓', text: 'דווח יחד', show: has((d) => d.state === 'joint') },
     { state: 'canceled', label: '', text: 'בוטל', show: has((d) => d.state === 'canceled') },
     { state: 'auto', label: '', text: 'חג', show: has((d) => d.state === 'auto') },
     { state: 'vacation', label: '', text: 'חופשה', show: has((d) => d.state === 'vacation') },

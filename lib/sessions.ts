@@ -43,6 +43,7 @@ import {
 import { KEYS } from './keys';
 import { ensureMigrated } from './migrations';
 import { moveNote } from './sessionNotes';
+import { isJointReason } from './jointReason';
 
 export type SessionMark = {
   courseId: string;
@@ -444,12 +445,15 @@ export async function pushSession(
   return to;
 }
 
-/** "עדכן פוטנציאל": כל המפגשים שבוטלו (בלי הסרה) של הקורסים — מוסרים מהפוטנציאל. */
+/**
+ * "עדכן פוטנציאל": כל המפגשים שבוטלו (בלי הסרה) של הקורסים — מוסרים מהפוטנציאל.
+ * מפגש "דווח יחד" התקיים — נשאר.
+ */
 export async function removeCanceledFromPotential(courseIds: readonly string[]): Promise<number> {
   const ids = new Set(courseIds);
   let n = 0;
   const list = (await loadSessionMarks()).map((m) => {
-    if (m.status !== 'canceled' || !ids.has(m.courseId)) return m;
+    if (m.status !== 'canceled' || !ids.has(m.courseId) || isJointReason(m.reason)) return m;
     n++;
     return { ...m, status: 'removed' as const, at: Date.now() };
   });

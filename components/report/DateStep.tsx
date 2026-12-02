@@ -1,4 +1,5 @@
 import { ScrollView, View } from 'react-native';
+import { isJointCancel } from '../../lib/jointReason';
 import { Text } from '../Text';
 import { Pressable } from '../Pressable';
 import { DatePicker } from '../DatePicker';
@@ -18,6 +19,7 @@ function dayShort(iso: string): string {
 /** סטטוס מפגש שלא מתקיים: "הועבר ל־ג׳ 18.11" · "בוטל · מחלה" · "לא מתקיים · חנוכה". */
 function cancelLabel(c: Cancellation): string {
   if (c.kind === 'moved' && c.movedTo) return `הועבר ל־${dayShort(c.movedTo)}`;
+  if (isJointCancel(c)) return c.reason; // "דווח יחד עם …" — התקיים
   const base = c.kind === 'canceled' ? 'בוטל' : 'לא מתקיים';
   return c.reason ? `${base} · ${c.reason}` : base;
 }

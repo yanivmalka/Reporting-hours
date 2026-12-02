@@ -611,6 +611,7 @@ export function journalView(core: JournalCore & { reports: WorkReport[] }) {
       r.status === 'now' ||
       r.status === 'missing' ||
       r.status === 'canceled' ||
+      r.status === 'joint' ||
       r.status === 'moved',
   );
   type Item = { kind: 'report'; report: WorkReport } | { kind: 'session'; row: SessionRowData };
@@ -707,7 +708,7 @@ export type DueKind = 'missing' | 'pending' | 'off' | 'joint';
 export function dueKind(r: SessionRowData): DueKind | null {
   if (r.status === 'missing') return 'missing';
   if (r.status === 'pending' || r.status === 'now') return 'pending';
-  if (r.status === 'canceled' && isJointReason(r.cancel?.reason)) return 'joint';
+  if (r.status === 'joint' || (r.status === 'canceled' && isJointReason(r.cancel?.reason))) return 'joint';
   if (r.status === 'canceled' || r.status === 'moved') return 'off';
   return null;
 }

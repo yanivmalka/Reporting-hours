@@ -37,7 +37,7 @@ export function SummaryStep({ w }: { w: ReportWizard }) {
           {jointWith ? (
             <View style={styles.summaryRow}>
               <Text style={styles.summaryLine}>דיווח משותף</Text>
-              <Text style={styles.summaryValue}>{`כולל ${jointWith.name} (יסומן כבוטל)`}</Text>
+              <Text style={styles.summaryValue}>{`כולל ${jointWith.name} (יסומן "דווח יחד")`}</Text>
             </View>
           ) : null}
           <View style={styles.summaryRow}>
