@@ -6,7 +6,6 @@ import { Pressable } from '../components/Pressable';
 import { Button } from '../components/Button';
 import { Panel, ShareRow, StatTile, TileGrid } from '../components/Charts';
 import { ForecastChart, HEADROOM, realization } from '../components/ForecastChart';
-import { PaymentTimeline } from '../components/PaymentTimeline';
 import { PaymentLedger } from '../components/PaymentLedger';
 import { isoDate } from '../lib/dates';
 import { AmountModeToggle } from '../components/AmountModeToggle';
@@ -214,29 +213,49 @@ function DashboardScreen() {
     [data, basis, res, anchor, mode, amountMode, openingDues],
   );
 
-  // מועדי תשלום — רק של התקופה שבתצוגה (חודש / סמסטר / שנה, או החודש שנבחר בגרף), לפי אותו
+  // תשלומים — רק של התקופה שבתצוגה (חודש / סמסטר / שנה, או החודש שנבחר בגרף), לפי אותו
   // שיוך כמו הגרף: "לפי מועד תשלום" — חודש התשלום הצפוי; "לפי חודש עבודה" — חודש התקופה.
-  const payments = useMemo(() => {
+  // אחרי התקופה שבתצוגה — רמות רחבות יותר (סמסטר, שנה) ל"הצג עוד" בסוף הפירוט.
+  const paymentLevels = useMemo(() => {
     if (!data) return null;
-    const refs = monthsInView(res, anchor);
     const keyOf = (r: MonthRef) => `${r.year}-${String(r.month0 + 1).padStart(2, '0')}`;
-    const keys = new Set(refs.map(keyOf).filter((k) => !selMonth || k === selMonth));
-    const first = refs[0];
-    const last = refs[refs.length - 1];
-    const viewFrom = isoDate(new Date(first.year, first.month0, 1));
-    const viewTo = isoDate(new Date(last.year, last.month0 + 1, 0));
-    // לפי חודש עבודה התשלום מגיע אחרי סוף התקופה ("שוטף +") — מחפשים עד 4 חודשים קדימה.
-    const searchTo = mode === 'pay' ? viewTo : isoDate(new Date(last.year, last.month0 + 5, 0));
-    const list = paymentSchedule(data.workplaces, data.reports, data.courses, data.statuses, basis, viewFrom, searchTo)
-      // סכום מלפני נקודת הפתיחה — "לפי חודש עבודה" בחודש העבודה שהוגדר לו (`dueMonthKey`).
-      .filter((p) =>
-        keys.has(p.due ? dueMonthKey(p.due, mode) : mode === 'pay' ? p.expected.slice(0, 7) : periodMonthKey(p.period)),
-      );
-    // הציר — מתחילת התקופה ועד סוף החודש של התשלום האחרון.
-    const maxExpected = list.reduce((m, p) => (p.expected > m ? p.expected : m), viewTo);
-    const [my, mm] = maxExpected.split('-').map(Number);
-    const to = maxExpected > viewTo ? isoDate(new Date(my, mm, 0)) : viewTo;
-    return { from: viewFrom, to, list };
+    const build = (refs: MonthRef[], only: string | null, label: string) => {
+      const keys = new Set(refs.map(keyOf).filter((k) => !only || k === only));
+      const first = refs[0];
+      const last = refs[refs.length - 1];
+      const viewFrom = isoDate(new Date(first.year, first.month0, 1));
+      const viewTo = isoDate(new Date(last.year, last.month0 + 1, 0));
+      // לפי חודש עבודה התשלום מגיע אחרי סוף התקופה ("שוטף +") — מחפשים עד 4 חודשים קדימה.
+      const searchTo = mode === 'pay' ? viewTo : isoDate(new Date(last.year, last.month0 + 5, 0));
+      const list = paymentSchedule(data.workplaces, data.reports, data.courses, data.statuses, basis, viewFrom, searchTo)
+        // סכום מלפני נקודת הפתיחה — "לפי חודש עבודה" בחודש העבודה שהוגדר לו (`dueMonthKey`).
+        .filter((p) =>
+          keys.has(p.due ? dueMonthKey(p.due, mode) : mode === 'pay' ? p.expected.slice(0, 7) : periodMonthKey(p.period)),
+        );
+      // הציר — מתחילת התקופה ועד סוף החודש של התשלום האחרון.
+      const maxExpected = list.reduce((m, p) => (p.expected > m ? p.expected : m), viewTo);
+      const [my, mm] = maxExpected.split('-').map(Number);
+      const to = maxExpected > viewTo ? isoDate(new Date(my, mm, 0)) : viewTo;
+      return { label, from: viewFrom, to, list };
+    };
+    // העוגן לרמות הרחבות — החודש שנבחר בגרף, אם נבחר.
+    const base: MonthRef = selMonth
+      ? { year: Number(selMonth.slice(0, 4)), month0: Number(selMonth.slice(5, 7)) - 1 }
+      : anchor;
+    const labelOf = (r: ChartResolution) => {
+      if (r === 'month') return `${MONTHS_LONG[base.month0]} ${base.year}`;
+      if (r === 'year') return `כל ${base.year}`;
+      const s = semesterOf(base);
+      return `${s.name} ${s.start.year}${s.start.month0 + s.count > 12 ? `–${String(s.start.year + 1).slice(2)}` : ''}`;
+    };
+    const order: ChartResolution[] = ['month', 'semester', 'year'];
+    const levels = [build(monthsInView(res, anchor), selMonth, labelOf(selMonth ? 'month' : res))];
+    for (const r of order.slice(order.indexOf(res) + (selMonth ? 0 : 1))) {
+      if (r === 'month') continue;
+      levels.push(build(monthsInView(r, base), null, labelOf(r)));
+    }
+    return levels;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, basis, selMonth, res, anchor, mode, openingDues]);
 
   if (!data || !view) {
@@ -657,16 +676,14 @@ function DashboardScreen() {
       ))}
       {rows.length === 0 ? <Text style={styles.periodSub}>אין מקומות עבודה עם נתונים בתקופה.</Text> : null}
 
-      {payments ? (
-        <PaymentTimeline
-          payments={payments.list}
-          from={payments.from}
-          to={payments.to}
+      {paymentLevels ? (
+        <PaymentLedger
+          // תצוגה אחרת בגרף — הפירוט חוזר לתקופה שבתצוגה.
+          key={`${res}|${anchor.year}-${anchor.month0}|${selMonth}|${mode}`}
+          levels={paymentLevels}
           today={todayISO()}
-          scope={listTitle}
         />
       ) : null}
-      {payments ? <PaymentLedger payments={payments.list} today={todayISO()} /> : null}
 
       {ANALYSIS_PAGE ? <Button label="סיכום וניתוח ←" variant="secondary" onPress={() => goPage(1)} /> : null}
         </>
