@@ -608,6 +608,7 @@ export function journalView(core: JournalCore & { reports: WorkReport[] }) {
   const due = dueRows.filter(
     (r) =>
       r.status === 'pending' ||
+      r.status === 'later' ||
       r.status === 'now' ||
       r.status === 'missing' ||
       r.status === 'canceled' ||
@@ -627,7 +628,7 @@ export function journalView(core: JournalCore & { reports: WorkReport[] }) {
     return sa.localeCompare(sb);
   });
   const missingCount = due.filter((r) => r.status === 'missing').length;
-  const pendingCount = due.filter((r) => r.status === 'pending' || r.status === 'now').length;
+  const pendingCount = due.filter((r) => r.status === 'pending' || r.status === 'later' || r.status === 'now').length;
   const offCount = due.filter((r) => dueKind(r) === 'off').length;
   /** מפגשים שצורפו לדיווח של קורס צמוד — התקיימו, ולכן לא ב"לא התקיימו" */
   const jointCount = due.filter((r) => dueKind(r) === 'joint').length;
@@ -707,7 +708,7 @@ export type DueKind = 'missing' | 'pending' | 'off' | 'joint';
 
 export function dueKind(r: SessionRowData): DueKind | null {
   if (r.status === 'missing') return 'missing';
-  if (r.status === 'pending' || r.status === 'now') return 'pending';
+  if (r.status === 'pending' || r.status === 'later' || r.status === 'now') return 'pending';
   if (r.status === 'joint' || (r.status === 'canceled' && isJointReason(r.cancel?.reason))) return 'joint';
   if (r.status === 'canceled' || r.status === 'moved') return 'off';
   return null;
