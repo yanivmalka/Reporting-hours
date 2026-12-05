@@ -26,11 +26,13 @@ import { setViewOnly } from '../lib/viewOnly';
 import { loadAccumulated } from '../lib/accumulated';
 import { loadCourses, timeRange, type Course } from '../lib/courses';
 import { hebrewDate } from '../lib/hebrewDate';
-import { AGENDA_TODAY_INDEX, agenda, firstName, greetingFor, homeAlerts, nextRelevantDay, type NextRelevant, type AgendaDay, type AgendaItem, type HomeAlert, type SessionStatus, nextSessionAfter } from '../lib/home';
+import { AGENDA_TODAY_INDEX, addDays, agenda, firstName, greetingFor, homeAlerts, nextRelevantDay, type NextRelevant, type AgendaDay, type AgendaItem, type HomeAlert, type SessionStatus, nextSessionAfter } from '../lib/home';
 import { usePayBasis } from '../lib/payBasis';
 import { loadPayrollStatus } from '../lib/payroll';
 import { loadProfile } from '../lib/profile';
-import { loadReports } from '../lib/reports';
+import { loadReports, type WorkReport } from '../lib/reports';
+import { lastReport, reportDayLabel, startsInLabel } from '../lib/homeLines';
+import { parseTime } from '../lib/time';
 import { loadDismissedRecommendations } from '../lib/recommend';
 import { loadOpeningDues } from '../lib/openingDues';
 import { readJSON, writeJSON } from '../lib/storage';
@@ -64,6 +66,8 @@ type Data = {
   workplaces: Workplace[];
   /** פרטי מפגשים (הערה, הגשה, תזכורת) — לאייקונים בלו״ז */
   notes: SessionNote[];
+  /** הדיווח של יום העבודה האחרון — לשורה "הדיווח האחרון" מתחת לכפתור הדיווח */
+  last: WorkReport | null;
 };
 
 export default function HomeScreen() {
@@ -126,6 +130,7 @@ export default function HomeScreen() {
         courses,
         workplaces,
         notes,
+        last: lastReport(reports, isoDate(at)),
       });
     },
   );
@@ -288,6 +293,28 @@ export default function HomeScreen() {
           <Text style={styles.dashTileText}>לוח בקרה</Text>
         </Pressable>
       </View>
+
+      {/* הדיווח האחרון — שורה קצרה ולחיצה, כדי לדעת עד איפה דיווחת (בלי סכומים) */}
+      {data?.last && todayIso ? (
+        <Pressable
+          onPress={() => router.push({ pathname: '/report-view', params: { id: data.last!.id } })}
+          accessibilityRole="link"
+          style={({ pressed }) => [styles.lastReport, pressed && styles.pressed]}
+        >
+          <Icon name="history" size={16} color={colors.textMuted} />
+          <Text style={styles.lastReportText} numberOfLines={1}>
+            הדיווח האחרון: {reportDayLabel(data.last.date, todayIso, isoDate(addDays(now!, -1)))}
+            {(() => {
+              const last = data.last!;
+              const label =
+                data.courses.find((c) => c.id === last.courseId)?.name ??
+                data.workplaces.find((w) => w.id === last.workplaceId)?.name;
+              return label ? ` · ${label}` : '';
+            })()}
+          </Text>
+          <EnterChevron size={16} color={colors.textMuted} />
+        </Pressable>
+      ) : null}
 
       {blockedOpen ? (
         <Dialog
@@ -495,7 +522,7 @@ const STATUS_LABEL: Record<SessionStatus, string> = {
   reported: 'דווח',
   pending: 'ממתין לדיווח',
   now: 'עכשיו',
-  later: 'בהמשך היום',
+  later: 'בהמשך היום', // מוחלף ב"בעוד…" / "בקרוב" לפי השעה (SessionRow)
   canceled: 'בוטל',
   joint: 'דווח יחד',
   upcoming: '',
@@ -582,7 +609,11 @@ function SessionRow({ item, onPress, note }: { item: AgendaItem; onPress?: () =>
           {item.status === 'reported' ? <Icon name="check-circle" size={14} color={tone.fg} /> : null}
           {item.status === 'joint' ? <Icon name="link-variant" size={14} color={tone.fg} /> : null}
           {canceled ? <Icon name="cancel" size={14} color={tone.fg} /> : null}
-          <Text style={[styles.chipText, { color: tone.fg }]}>{STATUS_LABEL[item.status]}</Text>
+          <Text style={[styles.chipText, { color: tone.fg }]}>
+            {item.status === 'later'
+              ? startsInLabel(parseTime(item.course.start) ?? 0, new Date().getHours() * 60 + new Date().getMinutes())
+              : STATUS_LABEL[item.status]}
+          </Text>
         </View>
       )}
     </Pressable>
@@ -668,6 +699,8 @@ const makeStyles = (colors: AppColors) =>
     // כרטיס הדיווח הבא — כמו בעיצוב: צ׳יפ מצב, שם הקורס בגדול וכפתור לבן.
 
     topRow: { flexDirection: 'row', alignItems: 'stretch', gap: 12 },
+    lastReport: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -spacing.xs },
+    lastReportText: { flex: 1, fontSize: 13, color: colors.textMuted, textAlign: TEXT_RIGHT },
     reportBtn: {
       flex: 1,
       flexDirection: 'row',

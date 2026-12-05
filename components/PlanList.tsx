@@ -36,6 +36,7 @@ import { isJointCancel, jointPartner } from '../lib/jointReason';
 import { FLAG_ICON, noteFor } from '../lib/sessionNotes';
 import { parseTime, todayISO } from '../lib/time';
 import { nearDay } from '../lib/nearDays';
+import { startsInLabel } from '../lib/homeLines';
 
 /**
  * תגית היום ביחס להיום — שלשום · אתמול · היום · מחר · מחרתיים (כמו בלו״ז הבית).
@@ -54,10 +55,11 @@ export function NearDayChip({ date, today }: { date: string; today: string }) {
 }
 
 /**
- * planned — עתידי; pending — היום ולא דווח; now — מתקיים כעת; missing — עבר ולא דווח;
+ * planned — עתידי; later — היום ועוד לא התחיל ("בעוד…" / "בקרוב", לא "ממתין");
+ * pending — היום, הסתיים ולא דווח; now — מתקיים כעת; missing — עבר ולא דווח;
  * joint — דווח יחד עם קורס סמוך (התקיים; השעות בדיווח של הקורס השני, `reportId` — הדיווח המשותף).
  */
-export type SessionStatus = 'planned' | 'pending' | 'now' | 'missing' | 'reported' | 'joint' | 'canceled' | 'moved' | 'untracked';
+export type SessionStatus = 'planned' | 'later' | 'pending' | 'now' | 'missing' | 'reported' | 'joint' | 'canceled' | 'moved' | 'untracked';
 type Status = SessionStatus;
 
 export type SessionRowData = {
@@ -162,7 +164,7 @@ export function PlanList({
   const counts = {
     reported: rows.filter((r) => r.status === 'reported').length,
     joint: rows.filter((r) => r.status === 'joint').length,
-    pending: rows.filter((r) => r.status === 'pending' || r.status === 'now' || r.status === 'missing').length,
+    pending: rows.filter((r) => r.status === 'pending' || r.status === 'later' || r.status === 'now' || r.status === 'missing').length,
     planned: rows.filter((r) => r.status === 'planned').length,
     canceled: rows.filter((r) => r.status === 'canceled').length,
   };
@@ -305,7 +307,9 @@ export function buildSessionRows(
                 : s.date === today
                   ? sessionLive(course, nowMin)
                     ? 'now'
-                    : 'pending'
+                    : (parseTime(course.start) ?? 0) > nowMin
+                      ? 'later'
+                      : 'pending'
                   : 'missing';
       rows.push({
         course,
@@ -325,6 +329,11 @@ export function buildSessionRows(
   rows.sort((a, b) => a.date.localeCompare(b.date) || a.course.start.localeCompare(b.course.start));
   return rows;
 }
+
+const nowMinutes = () => {
+  const d = new Date();
+  return d.getHours() * 60 + d.getMinutes();
+};
 
 /** המפגש מתקיים כעת (בין שעת ההתחלה לסיום) — כמו "עכשיו" בלו״ז הבית. */
 function sessionLive(course: Course, nowMin: number): boolean {
@@ -376,6 +385,8 @@ export function SessionRow({
   const tone: Record<Status, { label: string; fg: string; bg: string }> = {
     planned: { label: 'מתוכנן', fg: colors.textMuted, bg: colors.background },
     // כמו תג "ממתין לדיווח" בלו״ז דף הבית
+    // היום ועוד לא התחיל — ניטרלי, עם הזמן שנותר (מחושב בכל רינדור)
+    later: { label: startsInLabel(parseTime(r.course.start) ?? 0, nowMinutes()), fg: colors.textMuted, bg: colors.background },
     pending: { label: 'ממתין לדיווח', fg: colors.warning, bg: mix(colors.warning, colors.surface, 0.86) },
     now: { label: 'עכשיו', fg: colors.textOnBrand, bg: colors.brand },
     missing: { label: 'חסר', fg: colors.warning, bg: colors.background },
