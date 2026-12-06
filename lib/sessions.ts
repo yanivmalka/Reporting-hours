@@ -114,12 +114,14 @@ export type HolidaySettings = Record<RestDayKind, boolean>;
 /**
  * ברירת המחדל: חגים וימי שבתון — כן (אין לימודים כמעט בשום מוסד);
  * ערבי חג, חול המועד ותשעה באב — לא (יש מוסדות שמלמדים בהם).
+ * חופשת חנוכה — כן (בקשת המשתמש 6.12.2026); מוסד שמלמד בחנוכה — מבטלים את הסימון.
  */
 export const DEFAULT_HOLIDAY_SETTINGS: HolidaySettings = {
   yomTov: true,
   eve: false,
   cholHamoed: false,
   tishaBav: false,
+  chanukah: true,
 };
 
 const keyOf = (courseId: string, date: string) => `${courseId}@${date}`;

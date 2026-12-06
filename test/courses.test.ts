@@ -13,7 +13,7 @@ const course: Course = {
   from: '2026-09-01',
   to: '2026-10-31',
 };
-const none = cancelIndex([], { yomTov: false, eve: false, cholHamoed: false, tishaBav: false });
+const none = cancelIndex([], { yomTov: false, eve: false, cholHamoed: false, tishaBav: false, chanukah: false });
 
 describe('מפגשי קורס', () => {
   it('כל ימי ראשון בתקופה', () => {
@@ -48,7 +48,7 @@ describe('מפגשים שלא מתקיימים בתאריך (שלב התאריך
         { courseId: 'c1', date: '2026-10-11', status: 'canceled', reason: 'מחלה', at: 1 },
         { courseId: 'c1', date: '2026-10-18', status: 'removed', at: 1 },
       ],
-      { yomTov: false, eve: false, cholHamoed: false, tishaBav: false },
+      { yomTov: false, eve: false, cholHamoed: false, tishaBav: false, chanukah: false },
     );
     expect(coursesOn([course], '2026-10-04', undefined, idx)).toHaveLength(0);
     expect(canceledOn([course], '2026-10-04', idx)[0]?.cancel).toMatchObject({ kind: 'moved', movedTo: '2026-10-06' });
