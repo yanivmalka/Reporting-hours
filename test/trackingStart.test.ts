@@ -20,7 +20,7 @@ const course: Course = {
   from: '2026-10-01',
   to: '2026-11-30',
 };
-const none = cancelIndex([], { yomTov: false, eve: false, cholHamoed: false, tishaBav: false });
+const none = cancelIndex([], { yomTov: false, eve: false, cholHamoed: false, tishaBav: false, chanukah: false });
 
 describe('תאריך תחילת העבודה עם המערכת', () => {
   afterEach(() => setTrackingStart(null));

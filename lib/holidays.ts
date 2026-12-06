@@ -2,20 +2,22 @@
  * חגים וימים מיוחדים בישראל — ימים שבהם מפגשי קורסים עשויים לא להתקיים.
  * מחושב מהלוח העברי (@hebcal/hdate), בלי תלות ברשת, לפי מנהג ארץ ישראל.
  *
- * ארבעה סוגים, כל אחד נבחר בנפרד בהגדרות (lib/sessions.ts):
+ * חמישה סוגים, כל אחד נבחר בנפרד בהגדרות (lib/sessions.ts):
  *   - yomTov     — חג ויום שבתון: ראש השנה, יום הכיפורים, סוכות, שמחת תורה,
  *                  פסח, שביעי של פסח, שבועות, יום העצמאות. כמעט תמיד אין לימודים.
  *   - eve        — ערב חג: ערב ראש השנה, ערב יום הכיפורים, ערב סוכות, הושענא רבה,
  *                  ערב פסח, ערב שביעי של פסח, ערב שבועות.
  *   - cholHamoed — חול המועד סוכות ופסח.
  *   - tishaBav   — תשעה באב (נדחה ליום ראשון כשחל בשבת).
+ *   - chanukah   — חופשת חנוכה: כל שמונת ימי החג, מכ״ה בכסלו (ב׳ או ג׳ בטבת,
+ *                  לפי אורך כסלו).
  * בערבי חג, בחול המועד ובתשעה באב יש מוסדות שמלמדים ויש שלא — ולכן הם נפרדים.
  * תאריך יכול להשתייך לכמה סוגים (למשל ערב שביעי של פסח הוא גם חול המועד).
  */
 import { HDate, months } from '@hebcal/hdate';
 import { dateFromIso } from './dates';
 
-export type RestDayKind = 'yomTov' | 'eve' | 'cholHamoed' | 'tishaBav';
+export type RestDayKind = 'yomTov' | 'eve' | 'cholHamoed' | 'tishaBav' | 'chanukah';
 
 export type RestDay = { name: string; kind: RestDayKind };
 
@@ -24,6 +26,7 @@ export const REST_DAY_KIND_LABELS: Record<RestDayKind, string> = {
   eve: 'ערבי חג',
   cholHamoed: 'חול המועד',
   tishaBav: 'תשעה באב',
+  chanukah: 'חופשת חנוכה',
 };
 
 const toDate = dateFromIso;
@@ -71,6 +74,15 @@ function tishaBav(hd: HDate): boolean {
   return hd.getDate() === (ninth.getDay() === 6 ? 10 : 9);
 }
 
+/** יום בחנוכה (1–8), או 0. שמונה ימים מכ״ה בכסלו — גם כשכסלו חסר והחג נמשך עד ג׳ בטבת. */
+export function chanukahDay(hd: HDate): number {
+  const m = hd.getMonth();
+  if (m !== months.KISLEV && m !== months.TEVET) return 0;
+  const first = new HDate(25, months.KISLEV, hd.getFullYear());
+  const n = hd.deltaDays(first) + 1;
+  return n >= 1 && n <= 8 ? n : 0;
+}
+
 /** כל הסוגים שחלים בתאריך ("YYYY-MM-DD"), מהחשוב לפחות חשוב. ריק ביום רגיל. */
 export function restDays(iso: string): RestDay[] {
   const hd = new HDate(toDate(iso));
@@ -82,7 +94,8 @@ export function restDays(iso: string): RestDay[] {
   }));
   if (independenceDay(hd)) out.push({ name: 'יום העצמאות', kind: 'yomTov' });
   if (tishaBav(hd)) out.push({ name: 'תשעה באב', kind: 'tishaBav' });
-  const order: RestDayKind[] = ['yomTov', 'eve', 'cholHamoed', 'tishaBav'];
+  if (chanukahDay(hd)) out.push({ name: 'חנוכה', kind: 'chanukah' });
+  const order: RestDayKind[] = ['yomTov', 'eve', 'cholHamoed', 'tishaBav', 'chanukah'];
   return out.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
 }
 
