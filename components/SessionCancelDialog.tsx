@@ -1,7 +1,8 @@
 /**
  * דיאלוג ביטול מפגש של קורס ("השיעור לא התקיים"), עם סיבה אופציונלית ובחירה
  * אם להשאיר אותו בפוטנציאל (ברירת מחדל — יורד רק מהצפי) או להסיר גם ממנו —
- * או, למפגש שכבר בוטל, הצגת הסיבה והחזרתו ("המפגש התקיים").
+ * או, למפגש שכבר בוטל, הצגת הסיבה והחזרתו ("המפגש התקיים"; במפגש עתידי —
+ * "המפגש יתקיים": חוזר ללו״ז כמפגש מתוכנן, בלי מעבר לדיווח).
  *
  * בנוסף: דיאלוג העברת מפגש לתאריך אחר (`useSessionMove`).
  *
@@ -12,6 +13,7 @@
  *   {sessionDialog.dialog}
  */
 import { isJointCancel } from '../lib/jointReason';
+import { todayIsoDate } from '../lib/dates';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from './Text';
@@ -79,6 +81,9 @@ function SessionCancelDialog({ request, onClose }: { request: SessionCancelReque
   const [mode, setMode] = useState<'keep' | 'remove' | 'push'>('keep');
   const [busy, setBusy] = useState(false);
   const canceled = request.cancel ?? null;
+  // מפגש עתידי — "המפגש יתקיים": חוזר לתכנון, ולא נפתח דיווח (onHeld) על מפגש שעוד לא היה.
+  const future = request.date > todayIsoDate();
+  const heldLabel = future ? 'המפגש יתקיים' : 'המפגש התקיים';
   // המועד שאליו יתארך הקורס ב"דחיית השיעורים" — הפנוי הבא אחרי סופו, ביחס לחגים ולחופשות.
   const [pushTo, setPushTo] = useState<string | null>(null);
   useEffect(() => {
@@ -109,15 +114,15 @@ function SessionCancelDialog({ request, onClose }: { request: SessionCancelReque
   const heldActions = [
     <Button
       key="held"
-      label="המפגש התקיים"
+      label={heldLabel}
       loading={busy}
       onPress={async () => {
         setBusy(true);
         try {
           await restoreSession(request.course.id, request.date);
-          if (request.onHeld) request.onHeld();
+          if (request.onHeld && !future) request.onHeld();
           else {
-            showToast('המפגש הוחזר ללו״ז');
+            showToast(future ? 'המפגש יתקיים — הוחזר ללו״ז כמתוכנן' : 'המפגש הוחזר ללו״ז');
             request.onDone?.(false);
           }
         } finally {
@@ -216,11 +221,11 @@ function SessionCancelDialog({ request, onClose }: { request: SessionCancelReque
           {canceled ? (
             <Text style={styles.reason}>
               {joint
-                ? `המפגש התקיים ו${canceled.reason} — השעות שלו בדיווח המשותף. "המפגש התקיים" מפריד אותו לדיווח משלו.`
+                ? `המפגש התקיים ו${canceled.reason} — השעות שלו בדיווח המשותף. "${heldLabel}" מפריד אותו לדיווח משלו.`
                 : canceled.auto
-                ? `בוטל אוטומטית: ${canceled.reason}. "המפגש התקיים" מחזיר רק את המפגש הזה; את סוגי הימים המבוטלים בוחרים בהגדרות.`
+                ? `בוטל אוטומטית: ${canceled.reason}. "${heldLabel}" מחזיר רק את המפגש הזה${future ? ' — הוא יופיע בלו״ז כמתוכנן' : ''}; את סוגי הימים המבוטלים בוחרים בהגדרות.`
                 : canceled.kind === 'moved'
-                  ? `${canceled.reason}. "המפגש התקיים" מחזיר אותו לתאריך המקורי.`
+                  ? `${canceled.reason}. "${heldLabel}" מחזיר אותו לתאריך המקורי.`
                   : `${canceled.reason ? `סיבה: ${canceled.reason}` : 'לא צוינה סיבה.'} ${
                       canceled.kind === 'removed' ? 'נמחק מהתכנון.' : 'נשאר בפוטנציאל ויורד מהצפי.'
                     }`}

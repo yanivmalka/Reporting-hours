@@ -471,7 +471,7 @@ function CourseFormScreenInner() {
     if (!id) return;
     confirm({
       title: 'לעדכן את הפוטנציאל?',
-      message: `${canceledDots.length === 1 ? 'המפגש שבוטל יוסר' : `${canceledDots.length} המפגשים שבוטלו יוסרו`} גם מהפוטנציאל, כאילו לא תוכננו. אפשר להחזיר מפגש בודד מדף הדיווח שלו ("המפגש התקיים").`,
+      message: `${canceledDots.length === 1 ? 'המפגש שבוטל יוסר' : `${canceledDots.length} המפגשים שבוטלו יוסרו`} גם מהפוטנציאל, כאילו לא תוכננו. אפשר להחזיר מפגש בודד מדף הדיווח שלו ("המפגש התקיים" / "המפגש יתקיים").`,
       confirmLabel: 'עדכון פוטנציאל',
       onConfirm: async () => {
         const n = await removeCanceledFromPotential([id]);
