@@ -15,7 +15,7 @@
  *   - 'removed'  — "נמחק מהתכנון": לא בפוטנציאל ולא בצפי, מוסתר מהלו״ז;
  *   - 'moved'    — הועבר לתאריך אחר (`movedTo`); המפגש מופיע בתאריך החדש
  *                  ("הועבר מ…"), והפוטנציאל עובר איתו;
- *   - 'held'     — התקיים למרות חג.
+ *   - 'held'     — התקיים / יתקיים למרות חג או חופשה.
  * ביטול אוטומטי בחג לא נכלל בפוטנציאל מלכתחילה (המפגש לא תוכנן).
  * חופשה מלוח החופשות (lib/vacations.ts) — מצב "ביטול": כמו חג, לא בפוטנציאל
  * ולא בצפי; מצב "הזזה": המפגש עובר לשבוע הפנוי הבא אחרי סוף הקורס ומוצג
@@ -467,7 +467,7 @@ export async function removeCanceledFromPotential(courseIds: readonly string[]):
 }
 
 /**
- * החזרת מפגש שבוטל ("המפגש התקיים").
+ * החזרת מפגש שבוטל ("המפגש התקיים", ובמפגש עתידי — "המפגש יתקיים").
  *
  * - בוטל ידנית ביום רגיל — הסימון נמחק, והמפגש חוזר להיות רגיל לגמרי.
  * - חל ביום מיוחד (גם אם כרגע הסוג שלו לא מסומן בהגדרות) — נשמר סימון
@@ -478,6 +478,8 @@ export async function removeCanceledFromPotential(courseIds: readonly string[]):
  */
 export async function restoreSession(courseId: string, date: string): Promise<void> {
   await setSessionMark(courseId, date, restDays(date).length ? 'held' : null);
+  // בלי סימון המפגש עדיין מבוטל (למשל חופשה מלוח החופשות) — 'held' גובר עליה.
+  if (!restDays(date).length && currentCancel()(courseId, date)) await setSessionMark(courseId, date, 'held');
 }
 
 /** הגדרות הביטול האוטומטי כ־hook — למסך ההגדרות. */
