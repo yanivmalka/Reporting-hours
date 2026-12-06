@@ -1,7 +1,9 @@
 /**
  * דיווח במייל (lib/mailReport.ts). את התשובה רושם השרת מיד בנתונים המסונכרנים; כאן:
  *  - כתיבת התכנון לשרת (`pushMailPlan`): זמן קצר אחרי הפתיחה, בכל חזרה לאפליקציה, כל 10 דקות כשהיא
- *    פתוחה, ואחרי כל שינוי מקומי בדיווחים, בקורסים, בסימוני המפגשים או בהגדרות.
+ *    פתוחה, אחרי כל שינוי מקומי בדיווחים, בקורסים, בסימוני המפגשים או בהגדרות, וגם כשהסנכרון מביא שינוי
+ *    ממכשיר אחר / ממורשה (למשל ביטול מפגש) — כדי שלא תישלח תזכורת על מפגש שבוטל. השרת בודק בנוסף את
+ *    סימוני המפגשים לפני כל שליחה (apps-platform, `offSessionKeys`).
  *  - הודעה קופצת "נקלט דיווח מהמייל" כשהסנכרון מביא דיווח כזה (לכל חשבון במכשיר, `KEYS.mailSeen`).
  * לא מצייר דבר.
  */
@@ -60,15 +62,20 @@ export function MailSync() {
       }
     };
     const check = () => void checkUnseen((m) => toastRef.current(m)).catch((e) => console.warn('[mail] check failed', e));
-    check();
-    const offRemote = onRemoteChange(check);
-    const first = setTimeout(run, START_DELAY_MS);
-    const every = setInterval(run, EVERY_MS);
     let debounce: ReturnType<typeof setTimeout> | null = null;
-    const offWrite = onLocalWrite((key) => {
-      if (!WATCHED.has(key)) return;
+    const soon = () => {
       if (debounce) clearTimeout(debounce);
       debounce = setTimeout(run, DEBOUNCE_MS);
+    };
+    check();
+    const offRemote = onRemoteChange(() => {
+      check();
+      soon();
+    });
+    const first = setTimeout(run, START_DELAY_MS);
+    const every = setInterval(run, EVERY_MS);
+    const offWrite = onLocalWrite((key) => {
+      if (WATCHED.has(key)) soon();
     });
     let off = () => {};
     if (Platform.OS === 'web') {
