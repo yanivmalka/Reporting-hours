@@ -127,3 +127,16 @@
 - **שיתוף חשבון** ([docs/sharing-spec.md](./docs/sharing-spec.md)): הרשאה לפי מייל ב־`users/{owner}/grants/{email}` ואינדקס ב־`shared/{email}/owners/{owner}` (`lib/sharing.ts`). רמות על כל החשבון: צפייה · מדווח (רק `reports`, `sessions`, `accumulated`, `activityLog`) · מלאה. המעבר בין חשבונות — `switchAccount` ב־`lib/sync.ts`; בממשק `useAccess()` / `RequireAccess` (`components/Access.tsx`), תמונת הבעלים בשורת התפריט, בצמוד לשמאל לפני ה־⋮ (`HeaderBadges`; לחיצה — תפריט החשבון, ובו החלפת חשבון), הודעת "ההרשאה בוטלה" ב־`SharedBanner` בכל `Screen`, ובורר `AccountSwitcher` בראש תפריט ☰. **עזיבת שיתוף רק במסך "שיתוף והרשאות"** (קבוצה "שיתפו איתי", אחרי אישור) — לא מהבורר בתפריט. המסך פתוח לכולם; "המורשים שלי" רק לבעלים בנתונים שלהם. גיבויים, ניהול נתונים ושיתוף — רק לבעלים. רשימת המפתחות שמדווח רשאי לכתוב חייבת להיות זהה ב־`REPORTER_KEYS` ובחוקי האבטחה.
 - **מיזוג בסנכרון** (`lib/merge.ts`): לכל מפתח נשמר בסיס (`reporting-hours-sync/base/…`), ושינויים מקבילים ממוזגים לפי רשומה (`id`, או `courseId`+`date`); מונה הדקות — חיבור השינויים. הדחיפה בטרנזקציה.
 - **שם השולח במיילים "בשם המשתמש"** (תיאום מס, דוח שכר): תמיד `senderName(profile)` — השם המלא מהפרטים האישיים; בחשבון ששותף — של הבעלים (לא של המורשה). ייצוא CSV / PDF — פרטי העובד בראש הקובץ (`employeeLines`), ומספר העובד כשנבחר מקום אחד.
+
+## Git identity
+
+All commits in this repository must be authored and committed as:
+
+    Yaniv Malka <178382401+yanivmalka@users.noreply.github.com>
+
+Before the first commit in any session, run:
+
+    git config user.name "Yaniv Malka"
+    git config user.email "178382401+yanivmalka@users.noreply.github.com"
+
+Never use `yaniv@users.noreply.github.com` (it belongs to an unrelated GitHub user) or placeholder emails such as `you@example.com`.
