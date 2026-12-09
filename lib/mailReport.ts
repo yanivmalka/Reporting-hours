@@ -6,7 +6,9 @@
  *  - הגדרות (`KEYS.emailReport`, מסונכרן): הפעלה, שעת השליחה, וכמה ימים טקסט המייל מוצג לפני שעובר לארכיון.
  *  - `pushMailPlan` — כותב לשרת את המפגשים של 14 הימים הקרובים (שמתקיימים ועוד לא דווחו), כדי שהשרת
  *    יוכל לשלוח בלי לחשב בעצמו ביטולים, חגים וחופשות:
- *    apps/reporting-hours/users/{uid}/mail/plan.
+ *    apps/reporting-hours/users/{uid}/mail/plan2 (`PLAN_DOC`). המסמך הישן `mail/plan` נדרס גם ע״י גרסאות ישנות של
+ *    האפליקציה (APK שלא עודכן, לשונית דפדפן פתוחה) עם כללים ישנים — למשל בלי חופשת חנוכה — ולכן השרת מתעלם ממנו
+ *    כשיש plan2 (תקלת 9.12.2026). שינוי בכללי התכנון שחייב לגבור על גרסאות ישנות — מעלים את שם המסמך.
  *  - את התשובה רושם השרת מיד בנתונים המסונכרנים (kv: הדיווח עם `viaEmail` ומונה הדקות, או סימון "בוטל"),
  *    כמו מכשיר נוסף — וכל מכשיר וכל מורשה רואים אותה בסנכרון הבא, בלי שמישהו יפתח את האפליקציה.
  *  - `unseenMailReports` — להודעה "נקלט דיווח מהמייל" כשהסנכרון מביא דיווח כזה.
@@ -36,6 +38,9 @@ export type MailReportSettings = {
 export const DEFAULT_MAIL_SETTINGS: MailReportSettings = { enabled: false, sendTime: '21:00', archiveDays: 30 };
 export const MAILBOX = 'reportinghours.app@gmail.com';
 const PLAN_DAYS = 14;
+/** שם מסמך התכנון בשרת (apps-platform: `PLAN_DOC` ב־functions/src/mailRecord.mjs). */
+export const PLAN_DOC = 'plan2';
+const PLAN_VERSION = 2;
 
 export async function loadMailSettings(): Promise<MailReportSettings> {
   return { ...DEFAULT_MAIL_SETTINGS, ...(await readJSON<Partial<MailReportSettings>>(KEYS.emailReport, {})) };
@@ -104,12 +109,13 @@ export async function pushMailPlan(): Promise<void> {
   // אחרי טעינת הקורסים — תמונה טרייה של הביטולים וההעברות.
   const plan = await loadPlanIndex();
   const today = isoDate(new Date());
-  await setDoc(doc(db, 'apps', APP_ID, 'users', uid, 'mail', 'plan'), {
+  await setDoc(doc(db, 'apps', APP_ID, 'users', uid, 'mail', PLAN_DOC), {
     enabled: settings.enabled,
     email: authUser()?.email?.toLowerCase() ?? '',
     sendTime: settings.sendTime,
     days: settings.enabled ? buildPlanDays(courses, workplaces, reports, today, PLAN_DAYS, plan) : {},
     updated: Date.now(),
+    version: PLAN_VERSION,
   });
 }
 
